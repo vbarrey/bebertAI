@@ -1,7 +1,7 @@
 /**
  * Compares the classic answer (first pass then one generation) with the agent answer (same first pass, then tools).
  *
- * Usage: npm run eval:agent -- [--limit 20] [--user email]
+ * Usage: npm run eval:agent -- [--limit 20] [--user email] [--top-k n]
  *
  * (a) The precise questions of data/questions.json: source page among the cited sources, median time to the first
  *     token of the answer, tool calls per question. The agent should do no worse than the classic answer.
@@ -132,6 +132,9 @@ async function main() {
     }
 
     const parameters: PipelineParameters = await loadPipelineParameters();
+    // --top-k n: a first pass finding less, to see what the tools add on a small set of documents.
+    const topK = Number(argument("top-k", "0"));
+    if (topK > 0) parameters.retrieval.topK = topK;
     // --user <email>: another user's documents than the first admin's.
     const email = argument("user", "");
     const userId = email ? (await prisma.user.findUniqueOrThrow({ where: { email } })).id : await evaluationUserId();
