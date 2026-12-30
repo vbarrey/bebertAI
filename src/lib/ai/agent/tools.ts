@@ -132,7 +132,7 @@ async function scopedWhere(context: AgentContext, filter: Partial<z.infer<typeof
         },
       } : {},
       types?.length ? { format: { in: types.map((type) => type.toUpperCase()) } } : {},
-      nom ? { displayName: { contains: nom } } : {},
+      nom ? { displayName: { contains: nom, mode: "insensitive" } } : {},
     ],
   };
 }

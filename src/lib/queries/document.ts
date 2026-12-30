@@ -21,12 +21,12 @@ function withIndexingState<T extends WithLatestJob>({ indexingJobs: [job], ...do
   };
 }
 
-// The sort of each column. Case-insensitive for the text: SQLite compares bytes otherwise, "Zèbre" before "abeille".
+// The sort of each column. Case-insensitive for the text: "Zèbre" after "abeille" whatever the collation of the database.
 const sortExpressions: Record<DocumentSortColumn, Prisma.Sql> = {
-  displayName: Prisma.sql`"displayName" COLLATE NOCASE`,
+  displayName: Prisma.sql`lower("displayName")`,
   // The name of the project it was imported for: null for a library document, last.
-  project: Prisma.sql`(SELECT "name" FROM "Project" WHERE "Project"."id" = "Document"."ownerProjectId") COLLATE NOCASE`,
-  format: Prisma.sql`"format" COLLATE NOCASE`,
+  project: Prisma.sql`lower((SELECT "name" FROM "Project" WHERE "Project"."id" = "Document"."ownerProjectId"))`,
+  format: Prisma.sql`lower("format")`,
   fileSize: Prisma.sql`"fileSize"`,
   language: Prisma.sql`"language"`,
   indexedAt: Prisma.sql`"indexedAt"`,
@@ -42,7 +42,7 @@ function escapeLike(text: string) {
 function documentListWhere(userId: string, { search, status, location }: DocumentListQuery) {
   const conditions = [Prisma.sql`"userId" = ${userId}`];
 
-  if (search) conditions.push(Prisma.sql`"displayName" LIKE ${`%${escapeLike(search)}%`} ESCAPE '\\'`);
+  if (search) conditions.push(Prisma.sql`"displayName" ILIKE ${`%${escapeLike(search)}%`} ESCAPE '\\'`);
   if (status !== "ALL") conditions.push(Prisma.sql`"indexingStatus" = ${status}`);
   if (location === "LIBRARY") conditions.push(Prisma.sql`"ownerProjectId" IS NULL`);
   else if (location !== "ALL") conditions.push(Prisma.sql`"ownerProjectId" = ${location}`);
@@ -105,7 +105,7 @@ export async function getDocumentStats(userId: string) {
   return {
     counts,
     total: byStatus.reduce((sum, group) => sum + group._count._all, 0),
-    // In the alphabetical order of the project column, whatever the case (SQLite compares bytes).
+    // In the alphabetical order of the project column, whatever the case.
     ownerProjects: ownerProjects.sort((a, b) => a.name.localeCompare(b.name, "fr", { sensitivity: "base" })),
   };
 }

@@ -1,17 +1,13 @@
 import assert from "node:assert/strict";
-import { execSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import { after, before, describe, it } from "node:test";
+
+import { createTestDatabase } from "@/lib/test-database";
 
 import { defaultDocumentListQuery } from "@/lib/documents/list-query";
 
-// A database of its own, created by the migrations: set before the modules reading DATABASE_URL are loaded.
-const directory = mkdtempSync(path.join(tmpdir(), "bebert-ownership-"));
+// A database of its own (src/lib/test-database.ts): created before the modules reading DATABASE_URL are loaded.
 process.env.ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64");
-process.env.DATABASE_URL = `file:${path.join(directory, "test.db").replaceAll("\\", "/")}`;
-execSync("npx prisma migrate deploy", { env: process.env, stdio: "ignore" });
+const database = createTestDatabase("ownership");
 
 // Loaded in before(): the project compiles to CommonJS, without top-level await.
 let prisma: typeof import("@/lib/prisma").prisma;
@@ -70,7 +66,7 @@ describe("ownership: a user sees nothing of another user's", () => {
 
   after(async () => {
     await prisma.$disconnect();
-    rmSync(directory, { recursive: true, force: true });
+    await database.drop();
   });
 
   it("same project name and same file for two users", () => {

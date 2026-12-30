@@ -7,7 +7,7 @@
 import { revalidatePath } from "next/cache";
 import { IndexingStatus, JobStatus } from "@prisma/client";
 
-import { prisma } from "@/lib/prisma";
+import { prisma, SERIALIZABLE } from "@/lib/prisma";
 import { deleteDocumentFile } from "@/lib/documents/storage";
 import { getPipelineConfig } from "@/lib/pipeline/runtime";
 import { deleteDocumentEmbeddings } from "@/lib/qdrant/points";
@@ -38,7 +38,7 @@ export async function deleteDocuments(documentIds: string[]): Promise<DocumentAc
 }
 
 /**
- * One request and one new rendering of the page for a whole selection. One after the other: SQLite transactions.
+ * One request and one new rendering of the page for a whole selection. One after the other: serializable transactions.
  * The pages listing the documents are rendered again, and sent back with the result to the page that called.
  */
 async function runOnEach<T>(
@@ -114,7 +114,7 @@ async function reindexDocument(userId: string, documentId: string): Promise<{ in
       await tx.document.update({ where: { id: document.id }, data: { indexingStatus: IndexingStatus.PENDING } });
 
       return tx.indexingJob.create({ data: { documentId: document.id, status: JobStatus.QUEUED } });
-    });
+    }, SERIALIZABLE);
 
     if ("error" in indexingJob) {
       return indexingJob;

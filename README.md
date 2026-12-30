@@ -30,7 +30,7 @@ Documents, base et vecteurs restent sur le serveur de l’application, avec une 
 
 ## Architecture
 
-Bebert AI repose sur une application Next.js qui orchestre l’interface, les API et la logique métier. Prisma et SQLite assurent la persistance des données, Qdrant stocke les vecteurs et les modèles viennent des fournisseurs de l’instance, ajoutés par un administrateur avec leur clé API (Anthropic, Ollama Cloud, Voyage AI, Google Gemini).
+Bebert AI repose sur une application Next.js qui orchestre l’interface, les API et la logique métier. Prisma et PostgreSQL assurent la persistance des données, Qdrant stocke les vecteurs et les modèles viennent des fournisseurs de l’instance, ajoutés par un administrateur avec leur clé API (Anthropic, Ollama Cloud, Voyage AI, Google Gemini).
 
 L’indexation documentaire est exécutée en arrière-plan par un worker BullMQ connecté à Redis.
 
@@ -49,7 +49,7 @@ Lors d’une conversation, les chunks pertinents sont récupérés depuis Qdrant
 
 ### Données
 - Prisma
-- SQLite
+- PostgreSQL 17
 
 ### IA
 - Anthropic, Ollama Cloud, Ollama local, Voyage AI, Google Gemini, DeepInfra
@@ -136,12 +136,18 @@ Installer les dépendances :
 bun install
 ```
 
+Lancer PostgreSQL 17 (la base de l’application, et le serveur sur lequel les tests créent les leurs) :
+
+```bash
+docker run -d --name bebert-postgres -e POSTGRES_USER=bebert -e POSTGRES_PASSWORD=bebert -e POSTGRES_DB=bebertai -p 5432:5432 -v bebert-postgres:/var/lib/postgresql/data postgres:17.12-alpine
+```
+
 Configurer les variables d’environnement nécessaires.
 
 Exemple :
 
 ```env
-DATABASE_URL="file:./data/database/myDB.db"
+DATABASE_URL="postgresql://bebert:bebert@localhost:5432/bebertai"
 
 DOCUMENTS_STORAGE_PATH="./data/documents"
 
@@ -158,7 +164,7 @@ Initialiser Prisma :
 
 ```bash
 bunx prisma generate
-bunx prisma migrate dev
+bunx prisma migrate deploy
 ```
 
 Lancer l’application et le worker :
@@ -175,11 +181,11 @@ Lancer les tests :
 bun run test
 ```
 
-Les tests utilisant le vrai moteur OCR sont ignorés si `tesseract` ou `pdftoppm` est absent.
+Les tests utilisant le vrai moteur OCR sont ignorés si `tesseract` ou `pdftoppm` est absent. Les tests de la base créent chacun une base PostgreSQL temporaire (`bebert_test_…`), supprimée à la fin, sur le serveur de `TEST_DATABASE_URL` (par défaut `postgresql://bebert:bebert@localhost:5432/bebertai`, le conteneur ci-dessus) : son utilisateur doit pouvoir créer des bases.
 
 ## Docker
 
-`docker-compose.yml` lance toute l’application : l’app Next.js, le worker d’indexation, Redis et Qdrant. Les clés Google Drive sont lues dans le `.env` s’il existe, les adresses des services sont fixées par le compose.
+`docker-compose.yml` lance toute l’application : l’app Next.js, le worker d’indexation, PostgreSQL, Redis et Qdrant. Le `.env` donne le mot de passe de PostgreSQL (`POSTGRES_PASSWORD`, obligatoire) et les clés Google Drive, les adresses des services sont fixées par le compose.
 
 ```bash
 docker compose up -d --build
@@ -187,13 +193,13 @@ docker compose up -d --build
 
 Fournisseurs, modèles et pipeline sont communs à toute l’instance et réservés aux administrateurs : un administrateur ajoute les fournisseurs avec leur clé API (Anthropic ou Ollama Cloud pour la génération, Voyage AI ou Google Gemini pour l’embedding) dans Administration > Fournisseurs et modèles, puis choisit les modèles de génération et d’embedding dans Administration > Pipeline, aucun n’étant réglé par défaut. Tant que ce n’est pas fait, un bandeau le rappelle aux administrateurs ; les utilisateurs n’ont rien à configurer.
 
-L’application est servie par Caddy en HTTPS sur `DOMAIN` : `https://localhost` par défaut, avec un certificat local que le navigateur signale à la première visite. Elle se configure ensuite dans Administration > Fournisseurs et modèles puis Administration > Pipeline. La base et les documents sont dans le volume `data`, séparé du dossier `data/` local.
+L’application est servie par Caddy en HTTPS sur `DOMAIN` : `https://localhost` par défaut, avec un certificat local que le navigateur signale à la première visite. Elle se configure ensuite dans Administration > Fournisseurs et modèles puis Administration > Pipeline. La base est dans le volume `postgres`, les documents dans le volume `data`, séparé du dossier `data/` local.
 
 Pour un serveur exposé sur Internet (domaine, secrets, premier administrateur, sauvegardes, restauration, mises à jour) : voir [DEPLOY.md](DEPLOY.md).
 
 ## Stockage des documents
 
-Les fichiers locaux sont stockés en dehors de la base SQLite.
+Les fichiers locaux sont stockés en dehors de la base de données.
 
 La base contient uniquement un chemin relatif associé au document.
 
@@ -212,7 +218,7 @@ Lorsqu’un document est indexé, il suit le pipeline :
 
 **Document → Extraction (native, puis OCR si nécessaire) → Chunking → Prisma → Embedding → Qdrant**
 
-Les chunks sont conservés dans SQLite avec leur contenu et leurs métadonnées (page, bounding box, etc.).
+Les chunks sont conservés dans PostgreSQL avec leur contenu et leurs métadonnées (page, bounding box, etc.).
 
 Les embeddings sont stockés dans Qdrant avec les identifiants du document et du chunk.
 

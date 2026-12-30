@@ -1,6 +1,6 @@
 import "server-only";
 
-import { prisma } from "@/lib/prisma";
+import { prisma, SERIALIZABLE } from "@/lib/prisma";
 import { UNSET } from "@/lib/pipeline/default";
 
 type Step = { providerId?: string; modelName?: string };
@@ -32,5 +32,5 @@ export async function removeProvider(providerId: string): Promise<boolean> {
 
     await tx.aIProvider.delete({ where: { id: providerId } });
     return true;
-  });
+  }, SERIALIZABLE);
 }

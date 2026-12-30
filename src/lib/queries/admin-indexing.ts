@@ -4,7 +4,7 @@
 
 import { IndexingStatus, JobStatus, type Prisma } from "@prisma/client";
 
-import { prisma } from "@/lib/prisma";
+import { prisma, SERIALIZABLE } from "@/lib/prisma";
 import { chunkingSignature, IMAGE_FORMATS, type PipelineParameters, type VisionModel } from "@/lib/pipeline/parameters";
 
 export type AdminIndexingJob = {
@@ -130,7 +130,7 @@ export async function reindexDocument(documentId: string, enqueue: (indexingJobI
       const job = await tx.indexingJob.create({ data: { documentId: document.id, status: JobStatus.QUEUED } });
 
       return { id: job.id, previousStatus: document.indexingStatus };
-    });
+    }, SERIALIZABLE);
   } catch (error) {
     console.error(`Admin reindexing failed (${documentId}):`, error);
     return { error: "Impossible de réindexer un document." };

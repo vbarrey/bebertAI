@@ -1,19 +1,15 @@
 import assert from "node:assert/strict";
-import { execSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import { after, before, describe, it } from "node:test";
+
+import { createTestDatabase } from "@/lib/test-database";
 
 import type { ToolResult } from "@/lib/ai/tools";
 import type { PipelineParameters } from "@/lib/pipeline/parameters";
 import type { Excerpt } from "@/lib/rag/context";
 import type { DocumentFilter } from "@/lib/rag/retrieval/document-scope";
 
-// A database of its own, created by the migrations: set before the modules reading DATABASE_URL are loaded.
-const directory = mkdtempSync(path.join(tmpdir(), "bebert-agent-tools-"));
-process.env.DATABASE_URL = `file:${path.join(directory, "test.db").replaceAll("\\", "/")}`;
-execSync("npx prisma migrate deploy", { env: process.env, stdio: "ignore" });
+// A database of its own (src/lib/test-database.ts): created before the modules reading DATABASE_URL are loaded.
+const database = createTestDatabase("agent-tools");
 
 let prisma: typeof import("@/lib/prisma").prisma;
 let tools: typeof import("./tools");
@@ -71,7 +67,7 @@ describe("agent tools stay in the conversation scope", () => {
 
   after(async () => {
     await prisma.$disconnect();
-    rmSync(directory, { recursive: true, force: true });
+    await database.drop();
   });
 
   it("offers three read-only tools with JSON schemas", () => {

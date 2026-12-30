@@ -159,7 +159,7 @@ async function main() {
   const answered = chats.filter((result) => !result.error && result.firstContent !== null);
   const errors = chats.filter((result) => result.error);
   const locked = [...errors.map((result) => result.error!), ...failedJobs.map((job) => job.errorMessage ?? "")]
-    .filter((message) => /SQLITE_BUSY|database is locked|timed out/i.test(message));
+    .filter((message) => /timed out|could not serialize|deadlock/i.test(message));
 
   console.log(`\nChat: ${answered.length}/${chats.length} answered, ${errors.length} errors, all done in ${seconds(chatsDone - start)}`);
   console.log(`  first content: median ${seconds(median(answered.map((r) => r.firstContent!)))}, max ${seconds(Math.max(0, ...answered.map((r) => r.firstContent!)))}`);
@@ -168,7 +168,7 @@ async function main() {
   console.log(`Indexing: ${documents.length - failedJobs.length}/${documents.length} processed in ${seconds(indexingDone - start)}, ${failedJobs.length} failed`);
   for (const message of [...new Set(failedJobs.map((job) => job.errorMessage))]) console.log(`  failure: ${message}`);
   console.log(`  late single document indexed after ${lateRank ?? "?"} of the ${DOCUMENTS} big-import documents`);
-  console.log(`Database locked errors: ${locked.length}`);
+  console.log(`Database timeout or conflict errors: ${locked.length}`);
 
   console.log("\nCleaning up...");
   await removeLoadUsers();

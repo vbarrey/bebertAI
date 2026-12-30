@@ -1,15 +1,11 @@
 import assert from "node:assert/strict";
-import { execSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import { after, before, describe, it } from "node:test";
 
-// A database of its own, created by the migrations: set before the modules reading DATABASE_URL are loaded.
-const directory = mkdtempSync(path.join(tmpdir(), "bebert-chat-models-"));
+import { createTestDatabase } from "@/lib/test-database";
+
+// A database of its own (src/lib/test-database.ts): created before the modules reading DATABASE_URL are loaded.
 process.env.ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64");
-process.env.DATABASE_URL = `file:${path.join(directory, "test.db").replaceAll("\\", "/")}`;
-execSync("npx prisma migrate deploy", { env: process.env, stdio: "ignore" });
+const database = createTestDatabase("chat-models");
 
 let prisma: typeof import("@/lib/prisma").prisma;
 let chatModels: typeof import("./chat-models");
@@ -56,7 +52,7 @@ describe("chat models: what the chat offers every user", () => {
 
   after(async () => {
     await prisma.$disconnect();
-    rmSync(directory, { recursive: true, force: true });
+    await database.drop();
   });
 
   it("offers the enabled generation models of the enabled providers, favorites first, and no configuration", async () => {

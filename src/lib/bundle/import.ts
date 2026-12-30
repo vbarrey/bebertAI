@@ -230,7 +230,8 @@ async function importDocument(
             id: randomUUID(),
             documentId: id,
             position: line.position,
-            text: line.text,
+            // A bundle exported by a SQLite version may hold NUL characters, which PostgreSQL refuses.
+            text: line.text.replaceAll("\0", ""),
             pageNumber: line.pageNumber,
             // Only a known BM25 language: Qdrant refuses another one.
             language: BM25_LANGUAGES.includes(line.language as never) ? line.language : null,
