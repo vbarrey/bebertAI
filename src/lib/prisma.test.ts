@@ -3,7 +3,7 @@ import { after, describe, it } from "node:test";
 
 import { createTestDatabase } from "@/lib/test-database";
 
-import { createPrismaClient } from "./prisma";
+import { createPrismaClient, SERIALIZABLE } from "./prisma";
 
 const database = createTestDatabase("prisma");
 
@@ -31,11 +31,11 @@ describe("serializable transactions", () => {
         await worker.$transaction(async (other) => {
           await other.project.count();
           await other.project.create({ data: { userId: "u", name: "par le worker" } });
-        });
+        }, SERIALIZABLE);
       }
 
       await tx.project.create({ data: { userId: "u", name: `par l'app ${attempts} après ${count}` } });
-    });
+    }, SERIALIZABLE);
 
     assert.equal(attempts, 2);
     assert.deepEqual((await app.project.findMany({ orderBy: { createdAt: "asc" } })).map((project) => project.name), ["par le worker", "par l'app 2 après 1"]);

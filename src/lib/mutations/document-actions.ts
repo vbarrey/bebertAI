@@ -7,7 +7,7 @@
 import { revalidatePath } from "next/cache";
 import { IndexingStatus, JobStatus } from "@prisma/client";
 
-import { prisma } from "@/lib/prisma";
+import { prisma, SERIALIZABLE } from "@/lib/prisma";
 import { deleteDocumentFile } from "@/lib/documents/storage";
 import { getPipelineConfig } from "@/lib/pipeline/runtime";
 import { deleteDocumentEmbeddings } from "@/lib/qdrant/points";
@@ -114,7 +114,7 @@ async function reindexDocument(userId: string, documentId: string): Promise<{ in
       await tx.document.update({ where: { id: document.id }, data: { indexingStatus: IndexingStatus.PENDING } });
 
       return tx.indexingJob.create({ data: { documentId: document.id, status: JobStatus.QUEUED } });
-    });
+    }, SERIALIZABLE);
 
     if ("error" in indexingJob) {
       return indexingJob;

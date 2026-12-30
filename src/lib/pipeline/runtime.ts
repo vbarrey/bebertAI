@@ -2,7 +2,7 @@ import { getVisionModel, PipelineConfig } from "./config";
 import { defaultPipelineParameters } from "./default";
 import { pipelineCapabilities } from "./capabilities";
 import { PipelineParametersSchema, PipelineParameters, requiresImageReindex, requiresReindex } from "./parameters";
-import { prisma } from "@/lib/prisma";
+import { prisma, SERIALIZABLE } from "@/lib/prisma";
 import { deleteChunksCollection } from "@/lib/qdrant/collections";
 import { flagIndexedDocumentsForReindex } from "@/lib/mutations/document";
 import { currentChunking, staleImagesWhere } from "@/lib/queries/admin-indexing";
@@ -81,7 +81,7 @@ export async function updatePipelineParameters(parameters: unknown): Promise<Pip
 
     await tx.pipelineParameters.update({ where: { id: ID }, data: { parameters: JSON.stringify(validatedParameters) } });
     if (reindex) await flagIndexedDocumentsForReindex(null, tx);
-  });
+  }, SERIALIZABLE);
 
   const collectionsLeft = reindex ? await deleteStaleCollections() : 0;
   const imagesToReindex = !reindex && requiresImageReindex(current.parameters, validatedParameters)
