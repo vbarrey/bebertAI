@@ -5,7 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { motion, cubicBezier } from "motion/react";
-import { ChevronsLeft, Files, FolderPlus, LogOut, Settings, Shield, SquarePen } from "lucide-react";
+import { ChevronsLeft, Files, FolderPlus, LogOut, Shield, SquarePen, UserRound } from "lucide-react";
 
 import { createConversation } from "@/lib/mutations/conversation";
 import { createProject } from "@/lib/mutations/projects";
@@ -91,7 +91,7 @@ export function MainSidebar({ tree, user }: MainSidebarProps) {
             )}
 
             <Button variant="ghost" size="icon" asChild className={cn(pathname.startsWith("/settings") && "bg-accent")}>
-              <Link href="/settings" aria-label="Réglages" title="Réglages"><Settings /></Link>
+              <Link href="/settings" aria-label="Mon compte" title="Mon compte"><UserRound /></Link>
             </Button>
 
             <Button variant="ghost" size="icon" onClick={theme.cycle} aria-label={theme.label} title={theme.label}>

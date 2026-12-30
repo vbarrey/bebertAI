@@ -6,6 +6,7 @@ export const authClient = createAuthClient();
 const MESSAGES: Record<string, string> = {
   INVALID_EMAIL_OR_PASSWORD: "Email ou mot de passe incorrect.",
   BANNED_USER: "Ce compte est désactivé. Contactez votre administrateur.",
+  INVALID_PASSWORD: "Le mot de passe actuel est incorrect.",
   INVALID_TOKEN: "Ce lien est expiré ou a déjà été utilisé.",
   PASSWORD_TOO_SHORT: "Le mot de passe doit contenir au moins 8 caractères.",
   PASSWORD_TOO_LONG: "Le mot de passe est trop long.",
