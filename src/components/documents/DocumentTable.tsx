@@ -134,6 +134,9 @@ const columns: ColumnDef<DocumentRow>[] = [
                 {doc.sourcePath && (
                     <TruncatedText className="ml-6 text-xs text-muted-foreground">{doc.sourcePath}</TruncatedText>
                 )}
+                {doc.emptyContent && (
+                    <TruncatedText className="ml-6 text-xs text-muted-foreground italic">Page sans contenu exploitable</TruncatedText>
+                )}
                 {/* Narrower screens: the project column is hidden, its name stays under the title. */}
                 {doc.ownerProject && (
                     <ProjectBadge name={doc.ownerProject.name} className="mt-1 ml-6 lg:hidden" />

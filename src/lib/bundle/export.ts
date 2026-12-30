@@ -160,6 +160,7 @@ export async function runExportJob(jobId: string): Promise<void> {
                 sourcePath: document.sourcePath,
                 // Its chunks were not made as the manifest says (indexed before a chunking change): chunked again there.
                 stale: document.chunkedWith !== chunkingSignature(parameters, document.format, vision),
+                emptyContent: document.emptyContent,
                 file,
             };
             await write(documentLines, JSON.stringify(line) + "\n");

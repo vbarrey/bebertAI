@@ -257,6 +257,7 @@ async function importDocument(
                     sourcePath: document.sourcePath ?? null,
                     storagePath,
                     chunkedWith: importedChunkedWith(manifest, document),
+                    emptyContent: document.emptyContent ?? null,
                     // Out of the searches until its vectors are in Qdrant.
                     indexingStatus: IndexingStatus.PROCESSING,
                 },

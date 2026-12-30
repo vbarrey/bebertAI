@@ -77,6 +77,7 @@ export class OllamaCloudProvider implements AIProviderClient, ToolCallingClient,
     for await (const chunk of this.client.chatStream({
       model: input.model,
       messages: [{ role: "user", content: input.prompt, images: [input.image.toString("base64")] }],
+      format: input.format,
       think: false,
       options: { num_predict: input.maxTokens },
     })) {

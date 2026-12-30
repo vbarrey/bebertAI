@@ -43,7 +43,8 @@ function documentListWhere(userId: string, { search, status, location }: Documen
   const conditions = [Prisma.sql`"userId" = ${userId}`];
 
   if (search) conditions.push(Prisma.sql`"displayName" ILIKE ${`%${escapeLike(search)}%`} ESCAPE '\\'`);
-  if (status !== "ALL") conditions.push(Prisma.sql`"indexingStatus" = ${status}`);
+  if (status === "EMPTY") conditions.push(Prisma.sql`"emptyContent" = true`);
+  else if (status !== "ALL") conditions.push(Prisma.sql`"indexingStatus" = ${status}`);
   if (location === "LIBRARY") conditions.push(Prisma.sql`"ownerProjectId" IS NULL`);
   else if (location !== "ALL") conditions.push(Prisma.sql`"ownerProjectId" = ${location}`);
 
@@ -89,8 +90,9 @@ export type DocumentRow = DocumentsPage["documents"][number];
 
 /** For the cards and filters of the documents page: counted over all the user's documents, whatever the filters. */
 export async function getDocumentStats(userId: string) {
-  const [byStatus, ownerProjects] = await Promise.all([
+  const [byStatus, empty, ownerProjects] = await Promise.all([
     prisma.document.groupBy({ by: ["indexingStatus"], where: { userId }, _count: { _all: true } }),
+    prisma.document.count({ where: { userId, emptyContent: true } }),
     // The projects that have their own documents, for the location filter.
     prisma.project.findMany({
       where: { userId, ownedDocuments: { some: {} } },
@@ -105,6 +107,7 @@ export async function getDocumentStats(userId: string) {
   return {
     counts,
     total: byStatus.reduce((sum, group) => sum + group._count._all, 0),
+    empty,
     // In the alphabetical order of the project column, whatever the case.
     ownerProjects: ownerProjects.sort((a, b) => a.name.localeCompare(b.name, "fr", { sensitivity: "base" })),
   };

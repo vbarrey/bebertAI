@@ -17,6 +17,8 @@ export type ExtractedDocument = {
   language?: string;
   // Indexed, but not quite whole: shown with the document.
   warning?: string;
+  // An image read by the vision model: true when it holds nothing worth indexing (Document.emptyContent).
+  empty?: boolean;
 };
 
 export type IndexedChunk = {

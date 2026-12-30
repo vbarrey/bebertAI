@@ -10,7 +10,7 @@ import { getIndexingJobById } from "@/lib/queries/indexing-job";
 
 import { getDocumentExtractor } from "@/lib/rag/indexing/extractor-factory";
 import { getDocumentChunker } from "@/lib/rag/indexing/chunker-factory";
-import { replaceDocumentChunks } from "@/lib/mutations/chunk";
+import { markDocumentEmpty, replaceDocumentChunks } from "@/lib/mutations/chunk";
 import { flagIndexedDocumentsForReindex, setDocumentLanguage } from "@/lib/mutations/document";
 import { detectLanguage } from "@/lib/rag/indexing/language";
 import { normalizeExtractedText } from "@/lib/rag/indexing/text";
@@ -121,8 +121,10 @@ async function initialize() {
         let documentLanguage = document.language;
         // Shown with the completion: the document was indexed, but not quite as asked.
         let warning: string | undefined;
+        // An image found empty by the same reading: nothing to read nor to embed again.
+        let empty = document.emptyContent === true && document.chunkedWith === signature;
 
-        if (!reusesChunks(document, existingChunks.length, signature)) {
+        if (!empty && !reusesChunks(document, existingChunks.length, signature)) {
           await updateProgress(IndexingStage.WAITING_EXTRACTION);
 
           // Holds a CPU (or vision) slot from the reading of the file to the chunks: the next document extracts
@@ -150,7 +152,10 @@ async function initialize() {
               warning = KEPT_CHUNKS_WARNING;
             }
 
-            if (extracted) {
+            if (extracted?.empty) {
+              await serializeCollectionWrites(() => markDocumentEmpty(document, { chunkedWith: signature }));
+              empty = true;
+            } else if (extracted) {
               warning = extracted.warning;
               // Every later step works on the same text: NFC, part numbers in Latin letters.
               const extraction = {
@@ -189,9 +194,15 @@ async function initialize() {
               );
 
               await setDocumentLanguage(document.id, detected);
-              await prisma.document.update({ where: { id: document.id }, data: { chunkedWith: signature } });
+              await prisma.document.update({ where: { id: document.id }, data: { chunkedWith: signature, emptyContent: extracted.empty ?? null } });
             }
           });
+        }
+
+        if (empty) {
+          await completeIndexingJob(indexingJob.id);
+          await updateProgress(IndexingStage.COMPLETED);
+          return { documentId: document.id, chunks: 0, embeddings: 0, language: documentLanguage };
         }
 
         const embedder = new DocumentEmbedder(

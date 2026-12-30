@@ -51,6 +51,20 @@ describe("chunkingSignature with a vision model", () => {
 
         assert.equal(chunkingSignature(elsewhere, "JPEG", haiku), chunkingSignature(pipeline, "JPEG", haiku));
     });
+
+    it("is the one of the images already read, whatever the vision prompt: they are not read nor paid again", () => {
+        const archives = {
+            extraction: { ocrEnabled: true, ocrMinCharsPerPage: 50, ocrLanguages: ["fra", "eng", "deu", "rus"], vision: { providerId: "anthropic-id", modelName: "claude-haiku-5-5" } },
+            chunking: { chunkSize: 2000, chunkOverlap: 150 },
+        };
+
+        // Stored in Document.chunkedWith by the images read before the verdict on empty pages.
+        assert.equal(
+            chunkingSignature(archives, "JPEG", haiku),
+            '{"version":2,"extraction":{"ocrEnabled":true,"ocrMinCharsPerPage":50,"ocrLanguages":["fra","eng","deu","rus"],' +
+                '"vision":{"providerType":"ANTHROPIC","modelName":"claude-haiku-5-5"}},"chunking":{"chunkSize":2000,"chunkOverlap":150}}',
+        );
+    });
 });
 
 describe("reindex", () => {

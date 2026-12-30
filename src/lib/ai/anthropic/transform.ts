@@ -79,7 +79,7 @@ export function toAnthropicVisionRequest(input: DescribeImageRequest): Anthropic
         { type: "text", text: input.prompt },
       ],
     }],
-    ...thinkingParams({ modelName: input.model }),
+    ...thinkingParams({ modelName: input.model, format: input.format }),
   };
 }
 

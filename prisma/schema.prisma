@@ -223,6 +223,10 @@ model Document {
   // The extraction and chunking its chunks were made with (chunkingSignature): when the pipeline still has them, a
   // reindex only embeds the chunks again. Null when unknown (indexed before it existed): a full reindex.
   chunkedWith String?
+  // An image the vision model found without content (blank page, empty verso, scan target): indexed without chunk
+  // nor vector, never searched nor cited. False: found informative; null: never classified (not an image read by the
+  // vision model, or read before the verdict existed: scripts/classify-empty-pages.ts).
+  emptyContent Boolean?
 
   indexedAt      DateTime?
   createdAt      DateTime       @default(now())

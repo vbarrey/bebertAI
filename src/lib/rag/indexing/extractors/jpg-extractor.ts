@@ -100,11 +100,14 @@ export class JpgExtractor implements DocumentExtractor {
     const buffer = await readFile(filePath);
     const { vision } = this.parameters;
     const read = vision.modelName ? await this.describe(vision, buffer) : undefined;
+    const metadata = readJpgMetadata(buffer);
 
     return {
-      blocks: buildImageBlocks(document.displayName, readJpgMetadata(buffer), read?.text),
+      blocks: buildImageBlocks(document.displayName, metadata, read?.text),
       language: document.language ?? undefined,
       ...(read?.truncated ? { warning: TRUNCATED_WARNING } : {}),
+      // Its human-written metadata is worth indexing, whatever the image shows.
+      ...(read ? { empty: read.empty && metadata.length === 0 } : {}),
     };
   }
 }

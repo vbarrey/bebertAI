@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import type { IndexedChunk } from "@/lib/rag/types";
-import { Chunk } from "@prisma/client";
+import { Chunk, type Prisma } from "@prisma/client";
+import { deleteDocumentEmbeddings } from "@/lib/qdrant/points";
 
 /**
  * Replaces the chunks of a document with new ones.
@@ -40,4 +41,21 @@ export async function replaceDocumentChunks(
 
     return createdChunks;
   });
+}
+/**
+ * An image found without content: its chunks and vectors go, it stays indexed without them (never searched nor
+ * cited). `where` narrows which document may be marked, false when it was not: claimed meanwhile by an indexing.
+ */
+export async function markDocumentEmpty(
+  document: { id: string; userId: string },
+  data: { chunkedWith?: string } = {},
+  where: Prisma.DocumentWhereInput = {},
+): Promise<boolean> {
+  const marked = await prisma.$transaction(async (tx) => {
+    const { count } = await tx.document.updateMany({ where: { AND: [where, { id: document.id }] }, data: { ...data, emptyContent: true } });
+    if (count) await tx.chunk.deleteMany({ where: { documentId: document.id } });
+    return count > 0;
+  });
+  if (marked) await deleteDocumentEmbeddings(document.userId, document.id);
+  return marked;
 }

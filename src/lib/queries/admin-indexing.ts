@@ -18,8 +18,8 @@ export type AdminIndexingJob = {
   user: { id: string; name: string; email: string };
 };
 
-// stale: the documents staleDocumentsWhere selects, the "Réindexer" button's.
-export type IndexingOverview = { counts: Record<IndexingStatus, number>; stale: number; jobs: AdminIndexingJob[] };
+// stale: the documents staleDocumentsWhere selects, the "Réindexer" button's; empty: the pages without content.
+export type IndexingOverview = { counts: Record<IndexingStatus, number>; stale: number; empty: number; jobs: AdminIndexingJob[] };
 
 // The signature of the chunks the pipeline makes now for the documents `where` selects (every document without it).
 export type CurrentChunking = { signature: string; where?: Prisma.DocumentWhereInput };
@@ -70,9 +70,10 @@ export function countIndexedDocuments(): Promise<number> {
 
 /** The number of documents in each indexing status, and the latest indexing jobs with their document and owner. */
 export async function getIndexingOverview(current: CurrentChunking[]): Promise<IndexingOverview> {
-  const [groups, stale, jobs] = await Promise.all([
+  const [groups, stale, empty, jobs] = await Promise.all([
     prisma.document.groupBy({ by: ["indexingStatus"], _count: { _all: true } }),
     prisma.document.count({ where: staleDocumentsWhere(current) }),
+    prisma.document.count({ where: { emptyContent: true } }),
     prisma.indexingJob.findMany({
       orderBy: { createdAt: "desc" },
       take: JOB_LIMIT,
@@ -99,6 +100,7 @@ export async function getIndexingOverview(current: CurrentChunking[]): Promise<I
   return {
     counts,
     stale,
+    empty,
     jobs: jobs.map(({ document: { user, ...document }, ...job }) => ({ ...job, document, user })),
   };
 }
