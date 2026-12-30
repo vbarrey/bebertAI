@@ -11,7 +11,7 @@ const statusMap: Record<IndexingStatus, { label: string; icon: typeof AlertCircl
   PENDING: { label: "En attente", icon: Info, variant: "ghost" },
   UNPLANNED: { label: "Jamais indexé", icon: Info, variant: "outline" },
   PROCESSING: { label: "En cours", icon: RefreshCw, variant: "secondary" },
-  PROCESSED: { label: "Indexé", icon: CheckCircle2, variant: "default", customClassName: "bg-green-50 text-green-700 dark:bg-green-950 dark:text-green-300"},
+  PROCESSED: { label: "Indexé", icon: CheckCircle2, variant: "default", customClassName: "bg-success-muted text-success"},
   FAILED: { label: "Erreur", icon: AlertCircle, variant: "destructive" },
   CANCELLED: { label: "Annulé", icon: AlertCircle, variant: "destructive" },
   NEEDREINDEX: { label: "À réindexer", icon: History, variant: "outline", customClassName: "border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-300" },

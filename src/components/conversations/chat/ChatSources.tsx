@@ -76,7 +76,7 @@ export function AnswerMarkdown({ content, sources = [] }: { content: string; sou
                 rel="noopener noreferrer"
                 aria-label={`Source ${number} : ${source.documentName}`}
                 className={isMark
-                  ? "mx-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded bg-muted px-1 align-super text-[0.65rem] font-medium text-muted-foreground no-underline transition-colors hover:bg-primary hover:text-primary-foreground"
+                  ? "mx-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded bg-signal px-1 align-super text-[0.65rem] font-semibold text-signal-foreground no-underline transition-colors hover:bg-signal/80"
                   : "underline decoration-dotted underline-offset-4 hover:text-primary"}
               >
                 {children}
