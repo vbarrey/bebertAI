@@ -202,6 +202,7 @@ async function initialize() {
           await updateProgress(IndexingStage.EMBEDDING);
 
           return embedder.embed(
+            document,
             persistedChunks,
             (current, total) => job.updateProgress({ stage: IndexingStage.EMBEDDING, current, total }),
           );
@@ -239,6 +240,7 @@ async function initialize() {
             embeddings,
             parameters.embedding.sparse,
             parameters.chunking.chunkSize,
+            document,
           );
         });
 

@@ -101,3 +101,17 @@ describe("canary agreement", () => {
         assert.equal(importer.canaryAgreement([[1, 0]], [[1, 0], [1, 0]]), 0);
     });
 });
+
+describe("document import", () => {
+    it("keeps the folder the file was imported from", async () => {
+        const { importDocuments, sourceFolder } = await import("@/lib/documents/import");
+        const file = (checksum: string, relativePath?: string) => ({
+            id: checksum, storagePath: null, displayName: "scan_0001.txt", format: "TXT" as const, checksum, fileSize: 1,
+            sourceType: "GOOGLE_DRIVE" as const, sourceRef: checksum, sourcePath: sourceFolder(relativePath),
+        });
+
+        const { documents } = await importDocuments("alice", [file("in-folder", "WW2/RH 8/scan_0001.txt"), file("alone")], new Map(), false);
+
+        assert.deepEqual(documents.map(({ sourcePath }) => sourcePath), ["WW2/RH 8", null]);
+    });
+});

@@ -1,8 +1,10 @@
 import {
   DocumentChunker,
+  ExtractedBlock,
   ExtractedDocument,
   IndexedChunk
 } from "../../types";
+import { mergeIntoPageBlock } from "../ocr";
 import { RecursiveCharacterTextSplitter } from "@langchain/textsplitters";
 import { ChunkingParameters } from "@/lib/pipeline/parameters";
 import { countMeaningfulChars } from "../text";
@@ -41,6 +43,26 @@ export function mergeShortChunks(chunks: IndexedChunk[]): IndexedChunk[] {
   return merged.map((chunk, position) => ({ ...chunk, position }));
 }
 
+/**
+ * The consecutive blocks of a page (every paragraph of a text file) as one block, so the splitter fills each chunk up
+ * to chunkSize instead of making one chunk per paragraph. Chunks never span two pages: each keeps its page number.
+ */
+export function mergePageBlocks(blocks: ExtractedBlock[]): ExtractedBlock[] {
+  const pages: ExtractedBlock[][] = [];
+
+  for (const block of blocks) {
+    const page = pages.at(-1);
+
+    if (page && page[0]!.pageNumber === block.pageNumber) {
+      page.push(block);
+    } else {
+      pages.push([block]);
+    }
+  }
+
+  return pages.flatMap((page) => mergeIntoPageBlock(page).map((block) => ({ ...block, pageNumber: page[0]!.pageNumber })));
+}
+
 export class RecursiveCharacterChunker implements DocumentChunker {
   private readonly splitter: RecursiveCharacterTextSplitter;
 
@@ -54,7 +76,7 @@ export class RecursiveCharacterChunker implements DocumentChunker {
   async chunk(document: ExtractedDocument): Promise<IndexedChunk[]> {
     const chunks: IndexedChunk[] = [];
 
-    for (const block of document.blocks) {
+    for (const block of mergePageBlocks(document.blocks)) {
       const texts = await this.splitter.splitText(block.text);
 
       for (const text of texts) {

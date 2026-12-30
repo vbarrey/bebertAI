@@ -67,8 +67,8 @@ async function main() {
 
     await timed(`chargement de ${parameters.embedding.modelName}`, () =>
         provider.embed({ model: parameters.embedding.modelName, input: ["warm-up"], contextLength }));
-    await timed(`embedding de ${document.chunks.length} chunks`, () => embedder.embed(document.chunks as Chunk[]));
-    await timed(`embedding de ${document.chunks.length} chunks, depuis le cache`, () => embedder.embed(document.chunks as Chunk[]));
+    await timed(`embedding de ${document.chunks.length} chunks`, () => embedder.embed(document, document.chunks as Chunk[]));
+    await timed(`embedding de ${document.chunks.length} chunks, depuis le cache`, () => embedder.embed(document, document.chunks as Chunk[]));
 }
 
 main()

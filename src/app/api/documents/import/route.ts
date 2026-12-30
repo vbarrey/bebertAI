@@ -18,6 +18,7 @@ import {
     DocumentToImport,
     getImportDecisionKey,
     importDocuments,
+    sourceFolder,
 } from "@/lib/documents/import";
 
 import type {
@@ -158,6 +159,8 @@ async function prepareImportedFiles(
 
 async function prepareFiles(
     importedFiles: ImportedFile[],
+    // The path of each file in the dropped or picked folder.
+    relativePaths: Map<File, string>,
 ): Promise<PreparedFile[]> {
     return Promise.all(
         importedFiles.map(async ({ file, format, checksum }) => {
@@ -172,6 +175,7 @@ async function prepareFiles(
                 fileSize: file.size,
                 sourceType: "LOCAL" as const,
                 sourceRef: null,
+                sourcePath: sourceFolder(relativePaths.get(file)),
                 data: Buffer.from(
                     await file.arrayBuffer(),
                 ),
@@ -316,8 +320,12 @@ export async function POST(
             });
         }
 
-        const preparedFiles =
-            await prepareFiles(importedFiles);
+        // Sent in the order of the files.
+        const relativePaths = formData.getAll("relativePaths");
+        const preparedFiles = await prepareFiles(
+            importedFiles,
+            new Map(files.map((file, index) => [file, String(relativePaths[index] ?? "").slice(0, 2000)])),
+        );
 
         await storePreparedFiles(preparedFiles);
 

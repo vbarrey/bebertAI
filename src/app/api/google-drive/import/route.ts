@@ -4,7 +4,7 @@ import { z } from "zod";
 
 import { pipelineCapabilities } from "@/lib/pipeline/capabilities";
 import { DocumentFormatSchema } from "@/lib/documents/format";
-import { importDocuments } from "@/lib/documents/import";
+import { importDocuments, sourceFolder } from "@/lib/documents/import";
 import { isDriveId } from "@/lib/google-drive/client";
 import { apiUser } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
@@ -21,6 +21,8 @@ const ImportRequestSchema = z.object({
         ),
         fileSize: z.number().int().nonnegative(),
         checksum: z.string().regex(/^[a-f0-9]{64}$/),
+        // Its path in the analyzed folder: the folder is kept as the document's sourcePath.
+        relativePath: z.string().max(2000).optional(),
     })).min(1),
     decisions: z.record(z.string(), z.enum(["IGNORE", "REPLACE"])).default({}),
     indexImmediately: z.boolean(),
@@ -53,8 +55,9 @@ export async function POST(request: Request) {
     try {
         const result = await importDocuments(
             user.id,
-            files.map((file) => ({
+            files.map(({ relativePath, ...file }) => ({
                 ...file,
+                sourcePath: sourceFolder(relativePath),
                 id: crypto.randomUUID(),
                 storagePath: null,
                 sourceType: "GOOGLE_DRIVE",

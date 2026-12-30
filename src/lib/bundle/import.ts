@@ -242,6 +242,7 @@ async function importDocument(
                     sourceType: fromDrive ? "GOOGLE_DRIVE" : "LOCAL",
                     sourceRef: fromDrive ? document.sourceRef : null,
                     driveAccountEmail: document.driveAccount,
+                    sourcePath: document.sourcePath ?? null,
                     storagePath,
                     chunkedWith,
                     // Out of the searches until its vectors are in Qdrant.
@@ -259,6 +260,7 @@ async function importDocument(
                 batch.map((row, index) => ({ chunkId: row.id, documentId: id, embedding: chunks[start + index]!.vector })),
                 parameters.embedding.sparse,
                 parameters.chunking.chunkSize,
+                document,
             );
         }
 
@@ -294,7 +296,7 @@ export async function runImportJob(jobId: string): Promise<void> {
 
         const result: ImportResult = { imported: 0, skipped: 0, failed: [], chunks: 0, driveAccounts: [], warnings: differences(manifest, parameters) };
         const byChecksum = new Map(documents.map((document) => [document.checksum, document]));
-        const chunkedWith = chunkingSignature(manifest);
+        const chunkedWith = chunkingSignature(manifest, manifest.chunking.version ?? 1);
         const known = new Set((await prisma.document.findMany({
             where: { userId: job.userId, checksum: { in: documents.map(({ checksum }) => checksum) } },
             select: { checksum: true },

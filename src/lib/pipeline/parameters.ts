@@ -110,12 +110,20 @@ export type PipelineParameters = z.infer<typeof PipelineParametersSchema>;
 // Steps whose output is stored in the index: changing them makes the indexed documents stale.
 export const REINDEX_STEPS = ["extraction", "chunking", "embedding"] as const satisfies readonly (keyof PipelineParameters)[];
 
+// Raised when the code of the chunking changes (2: paragraphs merged up to chunkSize, chunk header embedded): the
+// documents chunked before are chunked and embedded again by a reindex.
+export const CHUNKING_VERSION = 2;
+
 /**
  * The extraction and chunking a document's chunks were made with (Document.chunkedWith). Same signature as the
  * pipeline's: a reindex only embeds its chunks again, without the file, the OCR nor the chunking.
  */
-export function chunkingSignature(parameters: Pick<PipelineParameters, "extraction" | "chunking">): string {
+export function chunkingSignature(
+    parameters: Pick<PipelineParameters, "extraction" | "chunking">,
+    version: number = CHUNKING_VERSION,
+): string {
     return JSON.stringify({
+        version,
         extraction: ExtractionParametersSchema.parse(parameters.extraction),
         chunking: ChunkingParametersSchema.parse(parameters.chunking),
     });

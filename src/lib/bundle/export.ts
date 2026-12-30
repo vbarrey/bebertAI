@@ -14,6 +14,7 @@ import { qdrant } from "@/lib/qdrant/client";
 import { chunksCollection } from "@/lib/qdrant/collections";
 import { getQdrantPointId } from "@/lib/qdrant/ids";
 import { getPipelineConfig } from "@/lib/pipeline/runtime";
+import { CHUNKING_VERSION } from "@/lib/pipeline/parameters";
 import { getPipelineProvider } from "@/lib/pipeline/config";
 import { embeddingQueryText } from "@/lib/rag/embedding/embedder";
 import { getDocumentFilePath, withDocumentFile } from "@/lib/documents/storage";
@@ -153,6 +154,7 @@ export async function runExportJob(jobId: string): Promise<void> {
                 sourceType: document.sourceType as DocumentLine["sourceType"],
                 sourceRef: document.sourceRef,
                 driveAccount: document.driveAccountEmail,
+                sourcePath: document.sourcePath,
                 file,
             };
             await write(documentLines, JSON.stringify(line) + "\n");
@@ -197,7 +199,7 @@ export async function runExportJob(jobId: string): Promise<void> {
             embedding: { providerType: (await prisma.aIProvider.findUniqueOrThrow({ where: { id: parameters.embedding.providerId } })).type, model: parameters.embedding.modelName, dimension },
             sparse: parameters.embedding.sparse,
             extraction: parameters.extraction,
-            chunking: parameters.chunking,
+            chunking: { ...parameters.chunking, version: CHUNKING_VERSION },
             driveAccounts: [...driveAccounts].map(([email, count]) => ({ email, documents: count })),
             sha256,
         };

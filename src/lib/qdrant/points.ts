@@ -5,6 +5,7 @@ import { qdrant } from "./client";
 import { chunksCollection } from "./collections";
 import { getQdrantPointId } from "./ids";
 import { bm25Document, sparseVectorName } from "./bm25";
+import { chunkEmbeddingText, type ChunkContext } from "@/lib/rag/embedding/embedder";
 
 // Points per request: Qdrant refuses a request over 32 MB, about 600 points of 2560 dimensions as JSON; 200 stays under it up to 4096.
 const UPSERT_BATCH = 200;
@@ -17,6 +18,8 @@ export async function upsertChunkEmbeddings(
   embeddings: ChunkEmbedding[],
   sparse: PipelineParameters["embedding"]["sparse"],
   chunkSize: number,
+  // The document of the chunks: its header is in their BM25 vectors as in their dense ones.
+  document: ChunkContext,
 ): Promise<void> {
   const embeddingByChunkId = new Map(embeddings.map(({ chunkId, embedding }) => [chunkId, embedding]));
   const points = chunks.map((chunk) => {
@@ -33,7 +36,7 @@ export async function upsertChunkEmbeddings(
       id: getQdrantPointId(chunk.id),
       vector: {
         "": embedding,
-        [sparseVectorName(language)]: bm25Document(chunk.text, language, sparse, chunkSize),
+        [sparseVectorName(language)]: bm25Document(chunkEmbeddingText(document, chunk.text), language, sparse, chunkSize),
       },
       payload: {
         chunkId: chunk.id,

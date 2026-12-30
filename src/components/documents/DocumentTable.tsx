@@ -131,6 +131,9 @@ const columns: ColumnDef<DocumentRow>[] = [
                         {doc.displayName}
                     </TooltipContent>
                 </Tooltip>
+                {doc.sourcePath && (
+                    <TruncatedText className="ml-6 text-xs text-muted-foreground">{doc.sourcePath}</TruncatedText>
+                )}
                 {/* Narrower screens: the project column is hidden, its name stays under the title. */}
                 {doc.ownerProject && (
                     <ProjectBadge name={doc.ownerProject.name} className="mt-1 ml-6 lg:hidden" />
