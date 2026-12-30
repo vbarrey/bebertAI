@@ -85,6 +85,17 @@ describe("agent loop", () => {
     ]);
   });
 
+  it("sends the provider data of the calls back intact with them", async () => {
+    const providerData = { thinking: [{ type: "thinking", thinking: "…", signature: "sig" }] };
+    const client = scriptedClient([
+      [{ type: "tool_calls", calls: [call("a", "lister_documents", {})], providerData }, { type: "done", stopReason: "tool_calls" }],
+      answer("ok"),
+    ]);
+    await run(client);
+
+    assert.deepEqual(client.requests[1]!.messages[1], { role: "assistant", content: "", toolCalls: [call("a", "lister_documents", {})], providerData });
+  });
+
   it("stops offering tools after maxToolRounds and asks for a text answer", async () => {
     const client = scriptedClient([
       callsTurn(call("1", "lister_documents", {})),

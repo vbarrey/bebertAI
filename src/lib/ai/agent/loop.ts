@@ -69,13 +69,14 @@ export async function* runAgentLoop({
     const toolChoice = round < rounds ? "auto" : "none";
     let text = "";
     let calls: ToolCall[] = [];
+    let providerData: unknown;
 
     for await (const event of client.chatWithTools({ ...request, messages, tools: AGENT_TOOLS, toolChoice })) {
       if (event.type === "text") {
         text += event.text;
         yield { type: "content", content: event.text };
       } else if (event.type === "tool_calls") {
-        calls = event.calls;
+        ({ calls, providerData } = event);
       }
     }
 
@@ -83,7 +84,8 @@ export async function* runAgentLoop({
     if (calls.length === 0 || toolChoice === "none") return;
 
     yield { type: "content_reset" };
-    messages.push({ role: "assistant", content: text, toolCalls: calls });
+    // Opaque provider data (thinking blocks...) goes back intact with the calls it came with.
+    messages.push({ role: "assistant", content: text, toolCalls: calls, ...(providerData !== undefined && { providerData }) });
 
     const results: ToolResult[] = [];
     for (const [index, call] of calls.entries()) {
