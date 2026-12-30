@@ -1,9 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
+import { Bebert } from "@/components/brand/Bebert";
+import type { BebertExpression } from "@/components/brand/variant";
 import { Button } from "@/components/ui/button";
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -13,6 +15,14 @@ export function LoginForm({ next }: { next: string }) {
   const router = useRouter();
   const [error, setError] = useState<string>();
   const [pending, setPending] = useState(false);
+  // Waves hello, shrugs at a failed sign-in, then back to idle.
+  const [mood, setMood] = useState<BebertExpression>("waving");
+
+  useEffect(() => {
+    if (mood === "idle") return;
+    const timer = setTimeout(() => setMood("idle"), mood === "waving" ? 3000 : 2000);
+    return () => clearTimeout(timer);
+  }, [mood]);
 
   async function signIn(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -26,6 +36,7 @@ export function LoginForm({ next }: { next: string }) {
 
     if (error) {
       setError(authErrorMessage(error));
+      setMood("shrug");
       setPending(false);
       return;
     }
@@ -37,6 +48,7 @@ export function LoginForm({ next }: { next: string }) {
   return (
     <form onSubmit={signIn}>
       <FieldGroup>
+        <Bebert expression={mood} size={96} lookAt="pointer" className="mx-auto" />
         <Field>
           <FieldLabel htmlFor="email">Email</FieldLabel>
           <Input id="email" name="email" type="email" autoComplete="email" required autoFocus />

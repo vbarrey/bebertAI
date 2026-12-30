@@ -57,7 +57,7 @@ describe("proxy matcher", () => {
   it("runs on the pages and the API, not on the build files and public images", () => {
     assert.equal(matches("/documents"), true);
     assert.equal(matches("/api/documents/abc"), true);
-    assert.equal(matches("/logo.png"), false);
+    assert.equal(matches("/logo.svg"), false);
     assert.equal(matches("/icon.svg"), false);
     assert.equal(matches("/apple-icon.png"), false);
     assert.equal(matches("/_next/static/chunk.js"), false);
