@@ -45,14 +45,20 @@ async function documentIds(where: Prisma.DocumentWhereInput) {
 
 /** One after the other (SQLite transactions), the pipeline read once for the whole call. */
 async function reindexEach(documentIds: string[]): Promise<AdminIndexingResult> {
-  let config: PipelineConfig | undefined;
+  let config: PipelineConfig;
+
+  try {
+    config = await getPipelineConfig();
+  } catch (error) {
+    console.error("Admin reindexing: pipeline unreadable:", error);
+    return { queued: 0, error: "Impossible de lire la configuration du pipeline." };
+  }
+
   let queued = 0;
   let error: string | undefined;
 
   for (const documentId of documentIds) {
-    const result = await reindexDocument(documentId, async (jobId) =>
-      enqueueIndexingJob(jobId, (config ??= await instancePipelineConfig(documentId))),
-    );
+    const result = await reindexDocument(documentId, (jobId) => enqueueIndexingJob(jobId, config));
 
     if (!("error" in result)) queued++;
     else {
@@ -67,10 +73,4 @@ async function reindexEach(documentIds: string[]): Promise<AdminIndexingResult> 
   revalidatePath("/projects/[projectId]", "page");
 
   return error ? { queued, error } : { queued };
-}
-
-// The only call to change once the instance config is merged: getPipelineConfig() takes no argument then.
-async function instancePipelineConfig(documentId: string) {
-  const { userId } = await prisma.document.findUniqueOrThrow({ where: { id: documentId }, select: { userId: true } });
-  return getPipelineConfig(userId);
 }

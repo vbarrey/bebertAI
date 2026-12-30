@@ -112,7 +112,8 @@ describe("admin indexing overview: every user's documents and jobs", () => {
   });
 });
 
-// The overview crosses the per-user isolation: only the admins reach it, every page and action checks it itself.
+// The overview crosses the per-user isolation: only the admins reach it, every page checks it itself (the actions
+// are checked by session.test.ts).
 describe("admin indexing: admins only", () => {
   it("every /admin page and layout starts with requireAdmin", () => {
     const files = readdirSync("src/app/(app)/admin", { recursive: true, encoding: "utf8" }).filter((file) => file.endsWith(".tsx"));
@@ -121,12 +122,5 @@ describe("admin indexing: admins only", () => {
 
     assert.ok(files.length >= 3);
     assert.deepEqual(files.filter((file) => !startsWithCheck.test(readFileSync(path.join("src/app/(app)/admin", file), "utf8"))), []);
-  });
-
-  it("every admin indexing action starts with requireAdmin", () => {
-    const functions = readFileSync("src/lib/mutations/admin-indexing.ts", "utf8").split(/(?=export async function )/).slice(1);
-
-    assert.equal(functions.length, 3);
-    assert.deepEqual(functions.filter((fn) => !/^[^{]*\{\r?\n\s*await requireAdmin\(\);/.test(fn)), []);
   });
 });
