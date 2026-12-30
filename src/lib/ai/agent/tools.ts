@@ -14,6 +14,7 @@ import { formatDocumentList, formatExcerpts } from "./prompt";
 export const TOOL_RESULT_MAX_CHARS = 24_000;
 const PREVIEW_LENGTH = 300;
 const MAX_LISTED = 50;
+const MAX_QUERY_LENGTH = 500;
 
 /** Set by the server from the conversation, never from the model's input. */
 export type AgentContext = {
@@ -76,7 +77,7 @@ const filters = {
 
 const inputs = {
   rechercher: z.object({
-    requete: z.string().min(1).describe("Ce qu'il faut chercher, en langage courant."),
+    requete: z.string().min(1).max(MAX_QUERY_LENGTH).describe("Ce qu'il faut chercher, en langage courant."),
     ...filters,
   }),
   lister_documents: z.object({
@@ -146,7 +147,21 @@ async function rechercher(input: z.infer<typeof inputs.rechercher>, context: Age
     translationModel: context.translationModel,
   });
 
-  return excerpts.length > 0 ? formatExcerpts(sources.add(excerpts)) : "Aucun extrait trouvé.";
+  if (excerpts.length === 0) return "Aucun extrait trouvé.";
+
+  // The most relevant first, as many as TOOL_RESULT_MAX_CHARS holds (the first one cut if it is longer alone).
+  const kept: Excerpt[] = [];
+  let length = 0;
+  for (const excerpt of excerpts) {
+    if (length + excerpt.text.length > TOOL_RESULT_MAX_CHARS) {
+      if (kept.length === 0) kept.push({ ...excerpt, text: excerpt.text.slice(0, TOOL_RESULT_MAX_CHARS) });
+      break;
+    }
+    kept.push(excerpt);
+    length += excerpt.text.length;
+  }
+
+  return formatExcerpts(sources.add(kept));
 }
 
 async function listerDocuments(input: z.infer<typeof inputs.lister_documents>, context: AgentContext): Promise<string> {
@@ -188,7 +203,7 @@ async function lireDocument(input: z.infer<typeof inputs.lire_document>, context
     const excerpt = sources.get(input.autourExtrait);
     if (excerpt?.documentId !== document.id) return { content: `L'extrait ${input.autourExtrait} ne vient pas de ce document.`, isError: true };
 
-    const chunk = await prisma.chunk.findUnique({ where: { id: excerpt.chunkId }, select: { position: true } });
+    const chunk = await prisma.chunk.findFirst({ where: { id: excerpt.chunkId, documentId: document.id }, select: { position: true } });
     // A little before the excerpt: its beginning and what leads to it.
     from = { position: { gte: Math.max(0, (chunk?.position ?? 0) - 2) } };
   } else if (input.page !== undefined) {

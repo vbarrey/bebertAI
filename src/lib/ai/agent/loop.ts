@@ -3,6 +3,11 @@ import type { ChatSource } from "@/lib/ai/types";
 import { AGENT_TOOLS, runTool, type AgentContext, type SourceRegistry } from "./tools";
 
 export const MAX_TOOL_ROUNDS = 4;
+// Calls run per round, the others answered as refused: a model asking 30 reads at once does not get them.
+export const MAX_CALLS_PER_ROUND = 4;
+// Characters of tool results sent back over the whole answer, checked before each call.
+export const MAX_RESULT_CHARS = 60_000;
+const MAX_LABEL_QUERY = 80;
 
 export type AgentStep = { key: "SEARCHING" | "LISTING" | "READING"; label: string };
 
@@ -14,12 +19,14 @@ export type AgentEvent =
   // The text of the turn so far is dropped: the model went on with tool calls.
   | { type: "content_reset" };
 
+const shorten = (text: string) => text.length > MAX_LABEL_QUERY ? `${text.slice(0, MAX_LABEL_QUERY).trimEnd()}…` : text;
+
 function stepOf(call: ToolCall, readDocuments: Set<string>): AgentStep {
   switch (call.name) {
     case "rechercher":
       return {
         key: "SEARCHING",
-        label: typeof call.input.requete === "string" && call.input.requete.trim() ? `Recherche « ${call.input.requete.trim()} »` : "Recherche",
+        label: typeof call.input.requete === "string" && call.input.requete.trim() ? `Recherche « ${shorten(call.input.requete.trim())} »` : "Recherche",
       };
     case "lire_document": {
       readDocuments.add(String(call.input.id));
@@ -56,6 +63,7 @@ export async function* runAgentLoop({
   const messages: ToolMessage[] = [...request.messages];
   const rounds = Math.min(Math.max(maxToolRounds, 0), MAX_TOOL_ROUNDS);
   const readDocuments = new Set<string>();
+  let resultChars = 0;
 
   for (let round = 0; ; round++) {
     const toolChoice = round < rounds ? "auto" : "none";
@@ -78,11 +86,22 @@ export async function* runAgentLoop({
     messages.push({ role: "assistant", content: text, toolCalls: calls });
 
     const results: ToolResult[] = [];
-    for (const call of calls) {
+    for (const [index, call] of calls.entries()) {
+      if (index >= MAX_CALLS_PER_ROUND) {
+        results.push({ callId: call.id, content: `Limite de ${MAX_CALLS_PER_ROUND} appels par tour atteinte : cet appel n'a pas été exécuté.`, isError: true });
+        continue;
+      }
+      if (resultChars >= MAX_RESULT_CHARS) {
+        results.push({ callId: call.id, content: "Limite de lecture atteinte pour cette réponse : réponds avec ce que tu as déjà.", isError: true });
+        continue;
+      }
+
       yield { type: "step", step: stepOf(call, readDocuments) };
 
       const before = sources.excerpts.length;
-      results.push(await execute(call, context, sources));
+      const result = await execute(call, context, sources);
+      resultChars += result.content.length;
+      results.push(result);
       if (sources.excerpts.length > before) yield { type: "sources", sources: sources.sources() };
     }
 

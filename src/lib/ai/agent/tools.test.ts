@@ -43,9 +43,11 @@ describe("agent tools stay in the conversation scope", () => {
   let b: Awaited<ReturnType<typeof seed>>;
   // The documents each search was asked for, instead of Qdrant.
   let searched: string[][];
+  // What the next searches find.
+  let found: Excerpt[] = [];
   const search: import("./tools").SearchDocuments = async ({ documentIds }) => {
     searched.push([...documentIds].sort());
-    return [];
+    return found;
   };
 
   const context = (conversationId: string, userId: string) =>
@@ -138,6 +140,32 @@ describe("agent tools stay in the conversation scope", () => {
     sources.add([{ documentId: "other", chunkId: "c", text: "x" } as Excerpt]);
     const result = await run("lire_document", { id: b.library.id, autourExtrait: 1 }, context(b.outside.id, b.user.id), sources);
     assert.equal(result.isError, true);
+  });
+
+  it("rechercher keeps its output under TOOL_RESULT_MAX_CHARS, registering only what it sent", async () => {
+    searched = [];
+    const long = (n: number): Excerpt => ({
+      documentId: b.library.id, documentName: "bob-library", chunkId: `c${n}`, chunkPage: 1, firstPage: 1, lastPage: 1,
+      lastPosition: n, text: `${n} `.padEnd(10_000, "z"), score: 1,
+    });
+    found = [long(1), long(2), long(3), long(4)];
+    const sources = new tools.SourceRegistry();
+    const result = await run("rechercher", { requete: "x" }, context(b.outside.id, b.user.id), sources);
+    found = [];
+
+    assert.equal(sources.excerpts.length, 2);
+    assert.ok(result.content.length < tools.TOOL_RESULT_MAX_CHARS + 500);
+    assert.equal((await run("rechercher", { requete: "x".repeat(501) }, context(b.outside.id, b.user.id))).isError, true);
+  });
+
+  it("lire_document around an excerpt of the document starts a little before it", async () => {
+    const chunk = await prisma.chunk.findFirstOrThrow({ where: { documentId: b.library.id, position: 12 } });
+    const sources = new tools.SourceRegistry();
+    sources.add([{ documentId: b.library.id, chunkId: chunk.id, text: "x" } as Excerpt]);
+    const result = await run("lire_document", { id: b.library.id, autourExtrait: 1 }, context(b.outside.id, b.user.id), sources);
+
+    assert.equal(result.isError, undefined);
+    assert.match(result.content, /^<document[^>]*>\nmot (mot )+fin 10/);
   });
 
   it("invalid input or unknown tool is an error for the model, not an exception", async () => {

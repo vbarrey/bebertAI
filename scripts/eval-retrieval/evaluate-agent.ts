@@ -8,7 +8,8 @@
  * (b) data/multistep.json, written by hand on the local documents (format: multistep.example.json): share of the
  *     expected documents cited.
  * Answers with the pipeline's generation model, which must call tools (paid calls). A temporary conversation of the
- * evaluated user, outside any project, gives the documents searched; it is deleted at the end.
+ * evaluated user, outside any project, gives the documents searched; it is deleted at the end, on Ctrl+C, or at the
+ * next run if the process was killed. Refused with NODE_ENV=production unless --allow-production is given.
  */
 import path from "node:path";
 
@@ -36,6 +37,7 @@ import {
 } from "./common";
 
 const MULTISTEP_FILE = path.join(DATA_DIR, "multistep.json");
+const CONVERSATION_TITLE = "Évaluation de l'agent";
 
 /** A question needing several documents, and the ids of the documents a good answer cites. */
 type MultistepItem = { question: string; expectedDocumentIds: string[] };
@@ -55,7 +57,7 @@ async function answer(mode: Mode, question: string, context: AgentContext): Prom
         userId: context.userId,
         parameters,
     });
-    sources.add(first);
+    const firstPass = sources.add(first);
 
     const settings = {
         modelName: parameters.generation.modelName,
@@ -86,7 +88,7 @@ async function answer(mode: Mode, question: string, context: AgentContext): Prom
 
         const loop = runAgentLoop({
             client,
-            request: { ...settings, messages: agentMessages({ systemPrompt, history: [{ role: "user", content: question }], ragContext }) },
+            request: { ...settings, messages: agentMessages({ systemPrompt, history: [{ role: "user", content: question }], firstPass }) },
             context,
             sources,
             maxToolRounds: MAX_TOOL_ROUNDS,
@@ -118,6 +120,10 @@ const median = (values: number[]) => {
 const percent = (part: number, total: number) => `${Math.round((part / Math.max(total, 1)) * 100)} %`.padStart(6);
 
 async function main() {
+    if (process.env.NODE_ENV === "production" && !process.argv.includes("--allow-production")) {
+        throw new Error("NODE_ENV=production : ajoutez --allow-production pour évaluer sur ces données (appels payants).");
+    }
+
     const parameters: PipelineParameters = await loadPipelineParameters();
     const userId = await evaluationUserId();
     const limit = Number(argument("limit", "20"));
@@ -133,7 +139,12 @@ async function main() {
         throw new Error(`Le modèle ${parameters.generation.modelName} ne sait pas appeler d'outils : rien à comparer.`);
     }
 
-    const conversation = await prisma.conversation.create({ data: { userId, title: "Évaluation de l'agent" } });
+    // Left by a run killed before its cleanup.
+    await prisma.conversation.deleteMany({ where: { userId, title: CONVERSATION_TITLE, messages: { none: {} } } });
+    const conversation = await prisma.conversation.create({ data: { userId, title: CONVERSATION_TITLE } });
+    process.once("SIGINT", () => {
+        prisma.conversation.deleteMany({ where: { id: conversation.id } }).finally(() => process.exit(130));
+    });
     const context: AgentContext = { conversationId: conversation.id, userId, parameters };
 
     try {
