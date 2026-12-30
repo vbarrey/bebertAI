@@ -172,7 +172,7 @@ async function initialize() {
                 throw new UnrecoverableError(
                   extractionParameters.ocrEnabled
                     ? "Aucun texte extractible dans le document, même par OCR."
-                    : "Aucun texte extractible dans le document (PDF scanné ?). Activez l'OCR dans Réglages > Pipeline.",
+                    : "Aucun texte extractible dans le document (PDF scanné ?). L'administrateur doit activer l'OCR (Administration > Pipeline).",
                 );
               }
 
