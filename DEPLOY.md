@@ -178,6 +178,7 @@ Limites d'import : 100 Mo par fichier, 300 Mo par import.
 
 ## 8. Pas encore en place
 
-- **L'envoi des emails** (invitations, mot de passe oublié) : ils sont écrits dans les logs de l'app
-  (`docker compose logs app | grep -A3 "\[email\]"`). À brancher sur un serveur SMTP dans `src/lib/email.ts`.
 - La copie des sauvegardes hors du serveur.
+
+Les emails (invitations, mot de passe oublié) partent par SMTP quand `SMTP_HOST` est rempli dans `.env`
+(voir `.env.example`) ; sans lui, ils sont écrits dans les logs de l'app (`docker compose logs app | grep -A3 "\[email\]"`).
