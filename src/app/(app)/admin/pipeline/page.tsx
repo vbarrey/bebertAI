@@ -3,8 +3,8 @@ import { connection } from "next/server";
 
 import { PipelineSettings } from "@/components/settings/pipeline/PipelineSettings";
 import { getPipelineConfig } from "@/lib/pipeline/runtime";
+import { countIndexedDocuments } from "@/lib/queries/admin-indexing";
 import { getEnableProvidersWithModels } from "@/lib/queries/aiProvider";
-import { prisma } from "@/lib/prisma";
 import { listInstalledOcrLanguages } from "@/lib/rag/indexing/ocr";
 import { requireAdmin } from "@/lib/session";
 
@@ -24,8 +24,7 @@ export default async function PipelineSettingsPage() {
     getEnableProvidersWithModels("EMBEDDING"),
     // No Tesseract: the form says so instead of failing the page.
     listInstalledOcrLanguages().catch(() => []),
-    // Every user's: what an extraction, chunking or embedding change sends back to indexing.
-    prisma.document.count({ where: { indexingStatus: { in: ["PROCESSED", "NEEDREINDEX"] } } }),
+    countIndexedDocuments(),
   ]);
 
   return (
