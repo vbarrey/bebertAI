@@ -81,3 +81,13 @@ export const getSidebarTree = cache(async (userId: string) => {
 });
 
 export type SidebarTree = Awaited<ReturnType<typeof getSidebarTree>>;
+
+/** The latest conversations the user asked something in, in a project or not: to pick one up from the home page. */
+export function getRecentConversations(userId: string, take = 4) {
+  return prisma.conversation.findMany({
+    where: { userId, messages: { some: {} } },
+    orderBy: { lastMessageAt: "desc" },
+    take,
+    select: { id: true, title: true, lastMessageAt: true, project: { select: { name: true } } },
+  });
+}

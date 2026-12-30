@@ -17,37 +17,51 @@ function revalidateConversations() {
 }
 
 /**
- * Opens a new conversation, in the project given or outside any project. An empty one of the same place is reused:
- * clicking "Nouvelle conversation" twice does not leave empty conversations behind.
+ * Opens a new conversation of the user, in the project given or outside any project, with the model given when the
+ * chat offers it, else the pipeline generation model. An empty one of the same place is reused: clicking "Nouvelle
+ * conversation" twice does not leave empty conversations behind.
  */
-export async function createConversation(formData: FormData) {
-    const user = await requireUser();
-    const projectId = formData.get("projectId")?.toString() || null;
-    if (projectId && !(await prisma.project.count({ where: { id: projectId, userId: user.id } }))) notFound();
+async function openConversation(userId: string, projectId: string | null, modelId?: string): Promise<string> {
+    if (projectId && !(await prisma.project.count({ where: { id: projectId, userId } }))) notFound();
 
+    const chosenModelId = modelId && (await isChatModel(modelId)) ? modelId : undefined;
     const empty = await prisma.conversation.findFirst({
-        where: { userId: user.id, projectId, messages: { none: {} } },
+        where: { userId, projectId, messages: { none: {} } },
         orderBy: { createdAt: "desc" },
         select: { id: true },
     });
 
-    if (empty) redirect(`/conversations/${empty.id}`);
+    if (empty) {
+        if (chosenModelId) await prisma.conversation.update({ where: { id: empty.id }, data: { modelId: chosenModelId } });
+        return empty.id;
+    }
 
     // The pipeline generation model is the default model of a new conversation.
     const { generation } = (await getPipelineConfig()).parameters;
-    const model = await prisma.aIModel.findFirst({
+    const model = chosenModelId ? null : await prisma.aIModel.findFirst({
         where: { providerId: generation.providerId, name: generation.modelName, enabled: true, provider: { enabled: true } },
         select: { id: true },
     });
 
     const res = await prisma.conversation.create({data: {
-        userId: user.id,
-        projectId: projectId,
-        modelId: model?.id,
+        userId,
+        projectId,
+        modelId: chosenModelId ?? model?.id,
     }});
 
     revalidateConversations();
-    redirect(`/conversations/${res.id}`);
+    return res.id;
+}
+
+export async function createConversation(formData: FormData) {
+    const user = await requireUser();
+    redirect(`/conversations/${await openConversation(user.id, formData.get("projectId")?.toString() || null)}`);
+}
+
+/** The home page question: opens the conversation it is asked in and returns its id; the chat then asks it. */
+export async function startConversation(projectId: string | null, modelId: string | null): Promise<string> {
+    const user = await requireUser();
+    return openConversation(user.id, projectId, modelId ?? undefined);
 }
 
 export async function renameConversation(conversationId: string, title: string) {
