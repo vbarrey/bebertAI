@@ -24,12 +24,12 @@ function maskedKey(configuration: Prisma.JsonValue): string {
   return "••••••••";
 }
 
-/** For the admin settings: every provider of the instance, all manageable by the admins. */
+/** For the admin pages: every provider of the instance. */
 export const getProvidersWithModels = cache(async () => {
   return prisma.aIProvider.findMany({
     include: { models: { include: {capabilities: true}} },
     orderBy: [{isDefault: 'desc'}, {name: 'asc'}],
-  }).then((providers) => providers.map((provider) => ({ ...maskApiKey(provider), manageable: true as const })));
+  }).then((providers) => providers.map(maskApiKey));
 });
 
 /**

@@ -40,13 +40,13 @@ export async function updateModel(modelId: string, input: ModelUpdateInput): Pro
     }),
   ]);
 
-  revalidatePath("/settings", "layout");
+  revalidatePath("/admin", "layout");
 }
 
 export async function setModelFavorite(modelId: string, favorite: boolean): Promise<void> {
   await requireAdmin();
   await prisma.aIModel.updateMany({ where: { id: modelId }, data: { favorite } });
-  revalidatePath("/settings", "layout");
+  revalidatePath("/admin", "layout");
 }
 
 // Same as a disabled provider, for one of its models.

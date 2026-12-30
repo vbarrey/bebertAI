@@ -26,6 +26,11 @@ export function ProvidersSettings({ providers, ollamaLocal }: AISettingsProps) {
   return (
     // Phone: the whole page scrolls, the providers with it, instead of staying over a third of the screen.
     <div className="flex h-full min-w-0 flex-col max-md:overflow-y-auto">
+      <p className="border-b px-4 py-3 text-sm text-muted-foreground md:px-8">
+        Les fournisseurs et modèles activés ici sont proposés à tous les utilisateurs ; les clés API sont celles de
+        l&apos;instance.
+      </p>
+
       <ProviderCarousel
         providers={providers}
         selectedProviderId={selectedProviderId}

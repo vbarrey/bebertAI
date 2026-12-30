@@ -49,7 +49,7 @@ export function CreateProviderDialog({ ollamaLocal }: { ollamaLocal: boolean }) 
 
           <DialogDescription>
             {selectedType
-              ? "Configurez votre fournisseur."
+              ? "Configurez le fournisseur de l'instance."
               : "Choisissez le type de fournisseur à ajouter."}
           </DialogDescription>
         </DialogHeader>

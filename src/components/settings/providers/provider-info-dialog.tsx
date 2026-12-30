@@ -130,7 +130,7 @@ export function ProviderInfoDialog({ provider, children }: ProviderInfoDialogPro
                 placeholder="Ex. : compte perso, clé de test, offre gratuite…"
                 maxLength={500}
               />
-              <FieldDescription>Pour distinguer vos fournisseurs entre eux.</FieldDescription>
+              <FieldDescription>Pour distinguer les fournisseurs de l&apos;instance entre eux.</FieldDescription>
             </Field>
           </FieldGroup>
 

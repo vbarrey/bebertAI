@@ -43,12 +43,11 @@ export const capabilityLabels: Record<Capability, string> = {
 
 type Props = {
   model: Model;
-  manageable: boolean;
   expanded: boolean;
   onExpandedChange: (expanded: boolean) => void;
 };
 
-export function ModelListItem({ model, manageable, expanded, onExpandedChange }: Props) {
+export function ModelListItem({ model, expanded, onExpandedChange }: Props) {
   const [editOpen, setEditOpen] = useState(false);
 
   const [displayName, setDisplayName] = useState(model.displayName ?? "");
@@ -145,7 +144,7 @@ export function ModelListItem({ model, manageable, expanded, onExpandedChange }:
                 <CardDescription className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs">
                   {model.parameterSize && <span>{model.parameterSize}</span>}
 
-                  {model.name && <TruncatedText className="max-w-full">{model.name}</TruncatedText>}
+                  {model.name && <TruncatedText className="max-w-full font-mono">{model.name}</TruncatedText>}
                 </CardDescription>
               </div>
 
@@ -155,7 +154,6 @@ export function ModelListItem({ model, manageable, expanded, onExpandedChange }:
                 className="size-7 shrink-0"
                 aria-pressed={favorite}
                 aria-label={favorite ? "Retirer des favoris" : "Ajouter aux favoris"}
-                disabled={!manageable}
                 onClick={(event) => {
                   event.stopPropagation();
                   handleToggleFavorite();
@@ -172,7 +170,6 @@ export function ModelListItem({ model, manageable, expanded, onExpandedChange }:
               <Switch
                 checked={enabled}
                 aria-label={enabled ? "Désactiver le modèle" : "Activer le modèle"}
-                disabled={!manageable}
                 onClick={(event) => event.stopPropagation()}
                 onCheckedChange={handleToggleEnabled}
               />
@@ -222,21 +219,19 @@ export function ModelListItem({ model, manageable, expanded, onExpandedChange }:
                   </dl>
                 </div>
 
-                {manageable && (
-                  <div
-                    className="flex items-center justify-between border-t pt-4"
-                    onClick={(event) => event.stopPropagation()}
+                <div
+                  className="flex items-center justify-between border-t pt-4"
+                  onClick={(event) => event.stopPropagation()}
+                >
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setEditOpen(true)}
                   >
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setEditOpen(true)}
-                    >
-                      <Pencil className="size-3.5" />
-                      Modifier
-                    </Button>
-                  </div>
-                )}
+                    <Pencil className="size-3.5" />
+                    Modifier
+                  </Button>
+                </div>
               </div>
             </CardContent>
           </CollapsibleContent>
@@ -352,7 +347,7 @@ function CostDot({ requiresCredits }: { requiresCredits: boolean | null }) {
           onClick={(event) => event.stopPropagation()}
           className="inline-flex size-4 shrink-0 items-center justify-center rounded-full"
         >
-          <span className={cn("size-2 rounded-full", requiresCredits ? "bg-orange-500" : "bg-green-500")} />
+          <span className={cn("size-2 rounded-full", requiresCredits ? "bg-signal" : "bg-success")} />
         </span>
       </TooltipTrigger>
 

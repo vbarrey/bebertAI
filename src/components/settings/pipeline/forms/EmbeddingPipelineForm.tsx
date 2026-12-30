@@ -145,7 +145,7 @@ export function EmbeddingPipelineForm({
         </Select>
 
         <FieldDescription>
-          Utilisé pour les documents et les questions. Changer de modèle impose de réindexer tous les documents.
+          Utilisé pour les documents et les questions. Changer de modèle impose de réindexer les documents de tous les utilisateurs.
         </FieldDescription>
       </Field>
 
