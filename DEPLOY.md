@@ -2,7 +2,7 @@
 
 Un serveur Linux, Docker et un nom de domaine. Tout tourne avec docker compose : l'app, le worker d'indexation,
 Redis, Qdrant, Caddy (HTTPS) et les sauvegardes. Les modèles d'IA sont ceux des fournisseurs distants, ajoutés
-par chaque utilisateur avec sa clé API : aucun GPU n'est nécessaire.
+par un administrateur avec la clé API de l'instance : aucun GPU n'est nécessaire.
 
 ## 1. Prérequis
 
@@ -44,14 +44,16 @@ emails (voir 8), le lien est dans les logs :
 docker compose logs app | grep invitation
 ```
 
-Ouvrir le lien, choisir un mot de passe. Les autres comptes s'invitent ensuite depuis Réglages > Utilisateurs.
+Ouvrir le lien, choisir un mot de passe. Les autres comptes s'invitent ensuite depuis Administration > Utilisateurs.
 
 ### Fournisseurs d'IA
 
-À sa première connexion, chaque utilisateur arrive sur la page de bienvenue (`/bienvenue`) : il y ajoute ses
+Une seule configuration pour toute l'instance, faite par un administrateur dans Administration : il y ajoute les
 fournisseurs avec leur clé API (Anthropic ou Ollama Cloud pour la génération, Voyage AI, Google Gemini ou DeepInfra pour
-l'embedding) et choisit ses modèles. Il peut remettre cette étape à plus tard et la faire ensuite dans Réglages >
-Fournisseurs et Réglages > Pipeline.
+l'embedding), active les modèles proposés aux utilisateurs et choisit dans le pipeline les modèles de génération et
+d'embedding. Un bandeau le rappelle aux administrateurs tant que ce n'est pas fait. Les utilisateurs n'ont rien à
+configurer. Changer d'embedding passe les documents de tous les utilisateurs en « à réindexer » : la réindexation se
+lance depuis Administration > Indexation.
 
 ### Google Drive (facultatif)
 
@@ -68,6 +70,61 @@ docker compose up -d --build
 ```
 
 Les migrations de la base s'appliquent seules au démarrage de l'app.
+
+### Passage à la 0.4.0 (configuration d'IA unique)
+
+La migration `20261230120000_instance_config` garde les fournisseurs et le pipeline de l'administrateur le plus ancien,
+supprime ceux des autres utilisateurs et passe en « à réindexer » leurs documents dont l'embedding différait. Elle
+n'est **pas transactionnelle** (SQLite) : un échec au milieu laisse une base à moitié migrée, qu'on ne peut pas rejouer.
+
+Dans cet ordre, la mise à jour se fait ainsi (au lieu de la procédure ci-dessus) :
+
+```sh
+git fetch --tags
+git checkout v0.4.0
+docker compose build              # pendant que l'ancienne version sert encore
+docker compose stop caddy         # plus d'accès des utilisateurs : plus rien ne s'écrit
+
+# Contrôle « Avant », gardé dans un fichier. Rien ne doit être en cours : aucun document PENDING/PROCESSING
+# (sinon attendre que le worker finisse et relancer), 0 import de paquet.
+CHECK='const db = new (require("better-sqlite3"))("/app/data/database/bebertai.db", { readonly: true });
+console.table(db.prepare("SELECT userId, indexingStatus, count(*) n FROM Document GROUP BY 1,2").all());
+console.table(db.prepare("SELECT count(*) imports FROM BundleJob WHERE kind = ? AND status IN (?, ?)").all("IMPORT", "QUEUED", "RUNNING"));'
+docker compose exec -T backup node -e "$CHECK" | tee avant-0.4.0.txt
+
+# Une sauvegarde à part, hors de la rotation nocturne (qui ne touche qu'aux dossiers datés de ./backups).
+docker compose exec -e BACKUP_PATH=/app/backups/avant-0.4.0 backup npm run backup
+ls backups/avant-0.4.0            # noter le dossier <date> créé
+
+docker compose up -d              # la migration passe au démarrage de l'app
+docker compose ps                 # l'app « healthy »
+```
+
+Contrôle « Après », comparé à celui d'avant :
+
+```sh
+docker compose exec -T backup node -e "$CHECK" | tee apres-0.4.0.txt
+diff avant-0.4.0.txt apres-0.4.0.txt
+docker compose logs app | grep -i "vecteurs périmés"    # aucune ligne attendue
+```
+
+Le total de documents est inchangé, l'administrateur garde ses documents PROCESSED, et seuls les PROCESSED des autres
+utilisateurs dont l'embedding différait sont passés en NEEDREINDEX. La réindexation se lance ensuite depuis
+Administration > Indexation.
+
+**Si la migration échoue** (l'app redémarre en boucle, `docker compose logs app` montre l'erreur), restaurer la
+sauvegarde et revenir à la version précédente **avant** de redémarrer, sinon la migration est relancée :
+
+```sh
+docker compose stop caddy app worker backup
+docker compose up -d qdrant
+docker compose run --rm --no-deps backup npx tsx scripts/restore.ts /app/backups/avant-0.4.0/<date>
+git checkout v0.3.3               # le tag qui était en production
+docker compose up -d --build
+```
+
+**Ne jamais utiliser `prisma migrate resolve`** : la migration déjà à moitié appliquée échouerait au rejeu
+(`no such column: u.userId`).
 
 ## 4. Sauvegardes
 

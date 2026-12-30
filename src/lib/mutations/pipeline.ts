@@ -7,17 +7,24 @@ import { updatePipelineParameters } from "@/lib/pipeline/runtime";
 import { requireAdmin } from "@/lib/session";
 
 /**
- * The parameters saved, or why they were refused. Any value can be sent to a server action: they are validated by
- * updatePipelineParameters.
+ * The parameters saved, or why they were refused; `warning` when old vectors could not be deleted. Any value can be
+ * sent to a server action: they are validated by updatePipelineParameters.
  */
-export async function savePipelineParameters(parameters: unknown): Promise<{ parameters: PipelineParameters } | { error: string }> {
+export async function savePipelineParameters(
+  parameters: unknown,
+): Promise<{ parameters: PipelineParameters; warning?: string } | { error: string }> {
   await requireAdmin();
 
   try {
-    const { parameters: saved } = await updatePipelineParameters(parameters);
+    const { parameters: saved, collectionsLeft } = await updatePipelineParameters(parameters);
     // The setup warning, in the layout of every page, reads the pipeline: shown again from the steps saved.
     revalidatePath("/", "layout");
-    return { parameters: saved };
+    return collectionsLeft > 0
+      ? {
+        parameters: saved,
+        warning: `Paramètres enregistrés, mais les anciens vecteurs de ${collectionsLeft} utilisateur(s) n'ont pas pu être supprimés (Qdrant) : ils le seront avant la réindexation.`,
+      }
+      : { parameters: saved };
   } catch (error) {
     // Returned: a thrown error only reaches the browser as a generic message in production.
     return { error: error instanceof Error ? error.message : "Impossible d'enregistrer les paramètres du pipeline." };

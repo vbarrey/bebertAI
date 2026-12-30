@@ -37,12 +37,13 @@ export async function getPipelineConfig(): Promise<PipelineConfig> {
 
 /**
  * Admin only (callers check). Embedding/extraction/chunking change: refused while any document of any user is
- * PENDING/PROCESSING or a bundle import is QUEUED/RUNNING; then every user's collection is deleted and every
- * PROCESSED document flagged NEEDREINDEX. Nothing is enqueued: the admin starts it from /admin/indexation.
+ * PENDING/PROCESSING or a bundle import is QUEUED/RUNNING; then every PROCESSED document is flagged NEEDREINDEX and
+ * every user's collection deleted. Nothing is enqueued: the admin starts it from /admin/indexation.
  * A step on a provider gone since does not block saving the others: getPipelineProvider says so when it runs.
- * Returns the configuration saved.
+ * The check is safe because every path that enqueues writes PENDING first, then reads the configuration.
+ * Returns the configuration saved, with the number of collections Qdrant failed to delete.
  */
-export async function updatePipelineParameters(parameters: unknown): Promise<PipelineConfig> {
+export async function updatePipelineParameters(parameters: unknown): Promise<PipelineConfig & { collectionsLeft: number }> {
   const current = await getPipelineConfig();
 
   const validatedParameters = parseParameters(parameters);
@@ -61,43 +62,56 @@ export async function updatePipelineParameters(parameters: unknown): Promise<Pip
 
   const reindex = requiresReindex(current.parameters, validatedParameters);
 
-  if (reindex) {
-    // A running job, or a bundle import, uses the parameters it was enqueued with and would end up indexed with
-    // the old ones.
-    const [indexing, importing] = await Promise.all([
-      prisma.document.count({ where: { indexingStatus: { in: [IndexingStatus.PENDING, IndexingStatus.PROCESSING] } } }),
-      prisma.bundleJob.count({ where: { kind: BundleJobKind.IMPORT, status: { in: [JobStatus.QUEUED, JobStatus.RUNNING] } } }),
-    ]);
-
-    if (indexing > 0) {
-      throw new Error(`${indexing} document(s) en cours d'indexation : attendez la fin avant de modifier ces paramètres.`);
+  // Checked in the transaction that saves: a document enqueued meanwhile cannot slip between the check and the save.
+  await prisma.$transaction(async (tx) => {
+    if (reindex) {
+      // A running job, or a bundle import, uses the parameters it was enqueued with and would end up indexed with
+      // the old ones.
+      const indexing = await tx.document.count({ where: { indexingStatus: { in: [IndexingStatus.PENDING, IndexingStatus.PROCESSING] } } });
+      if (indexing > 0) {
+        throw new Error(`${indexing} document(s) en cours d'indexation : attendez la fin avant de modifier ces paramètres.`);
+      }
+      if (await tx.bundleJob.count({ where: { kind: BundleJobKind.IMPORT, status: { in: [JobStatus.QUEUED, JobStatus.RUNNING] } } }) > 0) {
+        throw new Error("Un import de documents est en cours : attendez la fin avant de modifier ces paramètres.");
+      }
     }
-    if (importing > 0) {
-      throw new Error("Un import de documents est en cours : attendez la fin avant de modifier ces paramètres.");
-    }
 
-    // Every vector is stale, including leftovers of failed runs; the worker recreates each collection with the new
-    // embedding dimension. Users without documents have no vector: Qdrant is not needed to choose the first
-    // embedding model.
-    const owners = await prisma.document.findMany({ distinct: ["userId"], select: { userId: true } });
-    for (const { userId } of owners) {
+    await tx.pipelineParameters.update({ where: { id: ID }, data: { parameters: JSON.stringify(validatedParameters) } });
+    if (reindex) await flagIndexedDocumentsForReindex(null, tx);
+  });
+
+  const collectionsLeft = reindex ? await deleteStaleCollections() : 0;
+
+  return { ...current, parameters: validatedParameters, collectionsLeft };
+}
+
+/**
+ * Every vector is stale, including leftovers of failed runs; the worker recreates each collection with the new
+ * embedding dimension. Run once the documents are flagged: a collection that fails to go belongs to a user without
+ * indexed document, so dropStaleChunksCollections deletes it before the admin's reindexing, or at the next start.
+ * Users without documents have no vector: Qdrant is not needed to choose the first embedding model.
+ * Returns the number of collections that failed to go.
+ */
+async function deleteStaleCollections(): Promise<number> {
+  const owners = await prisma.document.findMany({ distinct: ["userId"], select: { userId: true } });
+  let failed = 0;
+
+  for (const { userId } of owners) {
+    // Checked again just before: a document of the user indexed since (a slow Qdrant) has fresh vectors.
+    const live = await prisma.document.count({
+      where: { userId, indexingStatus: { in: [IndexingStatus.PROCESSED, IndexingStatus.PENDING, IndexingStatus.PROCESSING] } },
+    });
+    if (live > 0) continue;
+
+    try {
       await deleteChunksCollection(userId);
+    } catch (error) {
+      failed++;
+      console.error(`Collection de l'utilisateur ${userId} non supprimée :`, error);
     }
   }
 
-  await prisma.$transaction([
-    prisma.pipelineParameters.update({
-      where: { id: ID },
-      data: {
-        parameters: JSON.stringify(validatedParameters),
-      },
-    }),
-    ...(reindex
-      ? [flagIndexedDocumentsForReindex(null)]
-      : []),
-  ]);
-
-  return { ...current, parameters: validatedParameters };
+  return failed;
 }
 
 function parseParameters(parameters: unknown): PipelineParameters {
