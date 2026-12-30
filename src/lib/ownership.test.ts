@@ -111,14 +111,36 @@ describe("ownership: a user sees nothing of another user's", () => {
   });
 
   it("the chat searches its owner's documents only", async () => {
-    assert.deepEqual(await scope.getSearchableDocumentIds(b.outside.id), [b.library.id]);
-    assert.deepEqual((await scope.getSearchableDocumentIds(b.inProject.id)).sort(), [b.library.id, b.owned.id].sort());
+    assert.deepEqual(await scope.getSearchableDocuments(b.outside.id), { only: [b.library.id] });
+    // Every document of Bob's collection.
+    assert.deepEqual(await scope.getSearchableDocuments(b.inProject.id), { except: [] });
 
     await prisma.project.update({ where: { id: b.project.id }, data: { documentScope: "SELECTION" } });
-    assert.deepEqual(await scope.getSearchableDocumentIds(b.inProject.id), [b.owned.id]);
+    assert.deepEqual(await scope.getSearchableDocuments(b.inProject.id), { only: [b.owned.id] });
     await prisma.project.update({ where: { id: b.project.id }, data: { documentScope: "ALL" } });
 
-    assert.deepEqual(await scope.getSearchableDocumentIds("unknown"), []);
+    assert.deepEqual(await scope.getSearchableDocuments("unknown"), { only: [] });
+  });
+
+  it("a large library is searched as the collection without the project documents", async () => {
+    const { count } = await prisma.document.createMany({
+      data: ["more-1", "more-2"].map((suffix) => ({
+        userId: b.user.id, displayName: `${suffix}.txt`, format: "TXT", checksum: suffix, sourceType: "LOCAL" as const,
+        indexingStatus: "PROCESSED" as const,
+      })),
+    });
+    assert.equal(count, 2);
+
+    try {
+      // Only Bob's ids, and Alice's collection is another one: none of hers can be searched.
+      assert.deepEqual(await scope.getSearchableDocuments(b.outside.id), { except: [b.owned.id] });
+
+      await prisma.project.update({ where: { id: b.project.id }, data: { documentScope: "SELECTION" } });
+      assert.deepEqual(await scope.getSearchableDocuments(b.inProject.id), { only: [b.owned.id] });
+    } finally {
+      await prisma.project.update({ where: { id: b.project.id }, data: { documentScope: "ALL" } });
+      await prisma.document.deleteMany({ where: { userId: b.user.id, checksum: { in: ["more-1", "more-2"] } } });
+    }
   });
 
   it("providers: the instance's, the same for every user, without configuration", async () => {

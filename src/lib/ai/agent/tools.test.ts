@@ -8,6 +8,7 @@ import { after, before, describe, it } from "node:test";
 import type { ToolResult } from "@/lib/ai/tools";
 import type { PipelineParameters } from "@/lib/pipeline/parameters";
 import type { Excerpt } from "@/lib/rag/context";
+import type { DocumentFilter } from "@/lib/rag/retrieval/document-scope";
 
 // A database of its own, created by the migrations: set before the modules reading DATABASE_URL are loaded.
 const directory = mkdtempSync(path.join(tmpdir(), "bebert-agent-tools-"));
@@ -42,11 +43,11 @@ describe("agent tools stay in the conversation scope", () => {
   let a: Awaited<ReturnType<typeof seed>>;
   let b: Awaited<ReturnType<typeof seed>>;
   // The documents each search was asked for, instead of Qdrant.
-  let searched: string[][];
+  let searched: DocumentFilter[];
   // What the next searches find.
   let found: Excerpt[] = [];
-  const search: import("./tools").SearchDocuments = async ({ documentIds }) => {
-    searched.push([...documentIds].sort());
+  const search: import("./tools").SearchDocuments = async ({ documents }) => {
+    searched.push(documents);
     return found;
   };
 
@@ -88,18 +89,19 @@ describe("agent tools stay in the conversation scope", () => {
     await run("rechercher", { requete: "x", types: ["pdf"], depuis: "2025-01-01", jusqua: "2025-06-01" }, context(b.inProject.id, b.user.id));
 
     assert.deepEqual(searched, [
-      [b.library.id, b.owned.id].sort(),
-      [b.owned.id],
-      [],
-      [b.library.id],
-      [b.library.id],
+      // Most of Bob's documents: all of his collection but the other project's own document.
+      { except: [b.otherOwned.id] },
+      { only: [b.owned.id] },
+      { only: [] },
+      { only: [b.library.id] },
+      { only: [b.library.id] },
     ]);
   });
 
   it("the user comes from the server: another user's conversation searches nothing", async () => {
     searched = [];
     await run("rechercher", { requete: "x", userId: b.user.id }, context(a.outside.id, b.user.id));
-    assert.deepEqual(searched, [[]]);
+    assert.deepEqual(searched, [{ only: [] }]);
   });
 
   it("lister_documents lists the scope with its filters", async () => {

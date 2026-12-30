@@ -9,7 +9,7 @@ import { getPipelineProvider } from "@/lib/pipeline/config";
 import { DEFAULT_SYSTEM_PROMPT } from "@/lib/pipeline/default";
 import type { PipelineParameters } from "@/lib/pipeline/parameters";
 import { getConversationChatModel } from "@/lib/queries/chat-models";
-import { getSearchableDocumentIds } from "@/lib/rag/retrieval/document-scope";
+import { getSearchableDocuments } from "@/lib/rag/retrieval/document-scope";
 import { searchDocuments } from "@/lib/rag/retrieval/search";
 import { supportsToolCalling } from "@/lib/ai/tools";
 import { runAgentLoop, withClassicFallback } from "@/lib/ai/agent/loop";
@@ -66,10 +66,10 @@ export async function* generateAssistantResponse({
 
   const { generationModel, smallModel: translationModel } = await getConversationModels(conversationId, parameters);
 
-  const [generationProvider, documentIds] = await Promise.all([
+  const [generationProvider, documents] = await Promise.all([
     getPipelineProvider(generationModel, "génération"),
     // Its project documents, or the library outside any project: its owner's only.
-    getSearchableDocumentIds(conversationId),
+    getSearchableDocuments(conversationId),
   ]);
   const toolCalling = agent.enabled && supportsToolCalling(generationProvider) && await modelHasCapability(generationModel, "TOOLS")
     ? generationProvider
@@ -77,7 +77,7 @@ export async function* generateAssistantResponse({
 
   yield { type: "step", step: { key: "RETRIEVING" } };
 
-  const excerpts = await searchDocuments({ query: message, documentIds, userId, parameters, translationModel });
+  const excerpts = await searchDocuments({ query: message, documents, userId, parameters, translationModel });
 
   // One per answer, numbering the first pass then the agent's excerpts: the "[n]" of the answer point into it.
   const sources = new SourceRegistry();

@@ -106,16 +106,28 @@ describe("buildHybridQuery", () => {
 
     it("restricts every search to the documents given, prefetches included", () => {
         const filter = { must: [{ key: "documentId", match: { any: ["a", "b"] } }] };
-        const body = buildHybridQuery({ ...input(), documentIds: ["a", "b"] });
+        const body = buildHybridQuery({ ...input(), documents: { only: ["a", "b"] } });
         const [dense, lexical] = prefetches(body);
 
         assert.deepEqual(body.filter, filter);
         assert.deepEqual(dense!.filter, filter);
         for (const language of lexical!.prefetch!) assert.deepEqual(language.filter, filter);
 
-        assert.deepEqual(buildHybridQuery({ ...input({ enabled: false }), documentIds: ["a"] }).filter, {
+        assert.deepEqual(buildHybridQuery({ ...input({ enabled: false }), documents: { only: ["a"] } }).filter, {
             must: [{ key: "documentId", match: { any: ["a"] } }],
         });
+    });
+
+    it("leaves out the documents excepted, prefetches included; none excepted: no filter", () => {
+        const filter = { must_not: [{ key: "documentId", match: { any: ["p"] } }] };
+        const body = buildHybridQuery({ ...input(), documents: { except: ["p"] } });
+        const [dense, lexical] = prefetches(body);
+
+        assert.deepEqual(body.filter, filter);
+        assert.deepEqual(dense!.filter, filter);
+        for (const language of lexical!.prefetch!) assert.deepEqual(language.filter, filter);
+
+        assert.equal(buildHybridQuery({ ...input(), documents: { except: [] } }).filter, undefined);
     });
 
     it("searches all the documents without a list", () => {

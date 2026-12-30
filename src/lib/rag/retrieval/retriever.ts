@@ -3,6 +3,7 @@ import { qdrant } from "@/lib/qdrant/client";
 import { getChunksByIds, getChunksInRanges } from "@/lib/queries/chunk";
 import type { PipelineParameters } from "@/lib/pipeline/parameters";
 import { embeddingQueryText } from "@/lib/rag/embedding/embedder";
+import type { DocumentFilter } from "./document-scope";
 import { buildHybridQuery } from "./hybrid-query";
 import type { QueryTranslations } from "./query-translator";
 
@@ -28,8 +29,8 @@ export type RetrievalOptions = {
     retrieval: PipelineParameters["retrieval"];
     sparse: PipelineParameters["embedding"]["sparse"];
     chunkSize: number;
-    // The documents searched, all of them when undefined; none when empty.
-    documentIds?: string[];
+    // The documents searched, all of them when undefined.
+    documents?: DocumentFilter;
 };
 
 type PointPayload = {
@@ -72,7 +73,7 @@ export class DocumentRetriever {
         const { neighborChunks } = retrieval;
 
         // A project that selected no document: nothing to search.
-        if (lexical.documentIds?.length === 0) {
+        if (lexical.documents && "only" in lexical.documents && lexical.documents.only.length === 0) {
             return [];
         }
 
