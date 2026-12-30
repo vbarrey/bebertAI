@@ -214,7 +214,7 @@ export async function runExportJob(jobId: string): Promise<void> {
         await rm(archive, { force: true });
         await prisma.bundleJob.update({
             where: { id: jobId },
-            data: { status: JobStatus.FAILED, errorMessage: error instanceof Error ? userErrorMessage(error) : String(error), finishedAt: new Date() },
+            data: { status: JobStatus.FAILED, errorMessage: error instanceof Error ? userErrorMessage(error, false) : String(error), finishedAt: new Date() },
         });
         throw error;
     } finally {

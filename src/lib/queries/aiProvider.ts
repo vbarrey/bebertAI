@@ -33,8 +33,8 @@ export const getProvidersWithModels = cache(async () => {
 });
 
 /**
- * The enabled models able to do the step (an embedding model cannot answer, nor a chat model embed). Sent to every
- * user's browser by the chat model selector: no configuration, not even a masked key.
+ * The enabled models able to do the step (an embedding model cannot answer, nor a chat model embed), for the admin
+ * pipeline page; without configuration all the same. The chat selector uses getChatModelOptions.
  */
 export const getEnableProvidersWithModels = cache(async (capability: Capability) => {
   const usable = { enabled: true, capabilities: { some: { name: capability } } };

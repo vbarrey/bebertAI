@@ -10,6 +10,11 @@ const SERVICES: Record<number, string> = {
 
 const GENERIC = "La génération de la réponse a échoué.";
 
+/** A pipeline step left unset or on a disabled or gone model (getPipelineProvider): only an admin can act on it. */
+export class PipelineSetupError extends Error {}
+
+const NOT_READY = "L'assistant n'est pas encore prêt : prévenez votre administrateur.";
+
 type ConnectionFailure = { code?: string; address?: string; port?: number; errors?: ConnectionFailure[] };
 
 /** The connection failure in the cause chain of a fetch error (fetch failed ← ECONNREFUSED), if any. */
@@ -28,9 +33,10 @@ function connectionFailure(error: unknown): ConnectionFailure | null {
 
 /**
  * What to tell the user about a failed answer: the unreachable service, else the error message without its
- * internal tags ("[PROVIDER ERROR] [OLLAMA] …"), the provider and pipeline errors being written for the user.
+ * internal tags ("[PROVIDER ERROR] [OLLAMA] …"), the provider and pipeline errors being written for the user. A user
+ * who is not an admin is only told to warn the admin about the setup errors.
  */
-export function userErrorMessage(error: unknown): string {
+export function userErrorMessage(error: unknown, admin: boolean): string {
   const failure = connectionFailure(error);
 
   if (failure) {
@@ -42,6 +48,7 @@ export function userErrorMessage(error: unknown): string {
   }
 
   if (!(error instanceof Error)) return GENERIC;
+  if (!admin && error instanceof PipelineSetupError) return NOT_READY;
 
   const message = error.message.replace(/^(\[[^\]]*\]\s*:?\s*)+/, "").trim();
   return message || GENERIC;

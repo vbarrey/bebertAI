@@ -82,7 +82,7 @@ export async function createApiKeyProvider(
               : new GoogleProvider("", name, credentials);
     await client.checkApiKey();
   } catch (error) {
-    return { error: error instanceof Error ? userErrorMessage(error) : "Impossible de joindre le fournisseur." };
+    return { error: error instanceof Error ? userErrorMessage(error, true) : "Impossible de joindre le fournisseur." };
   }
 
   // The causes shown in the form: a thrown error only reaches it as a generic failure.
@@ -108,7 +108,7 @@ export async function createApiKeyProvider(
 }
 
 function errorMessage(error: unknown): string {
-  return error instanceof Error ? userErrorMessage(error) : String(error);
+  return error instanceof Error ? userErrorMessage(error, true) : String(error);
 }
 
 /**
@@ -124,7 +124,7 @@ export async function synchronizeProviderModels(providerId: string): Promise<{ e
   try {
     await syncProviderModels(provider, createProviderClient(provider));
   } catch (error) {
-    return { error: error instanceof Error ? userErrorMessage(error) : "Synchronisation impossible." };
+    return { error: error instanceof Error ? userErrorMessage(error, true) : "Synchronisation impossible." };
   }
 
   revalidatePath("/admin", "layout");
@@ -174,7 +174,7 @@ export async function updateProviderDetails(
       // A key without the "enc:" mark reaches the client as it is.
       await createProviderClient({ ...provider, configuration: { ...stored, apiKey } }).checkApiKey();
     } catch (error) {
-      return { error: error instanceof Error ? userErrorMessage(error) : "Impossible de joindre le fournisseur." };
+      return { error: error instanceof Error ? userErrorMessage(error, true) : "Impossible de joindre le fournisseur." };
     }
     configuration = encryptApiKey({ ...stored, apiKey });
   }
