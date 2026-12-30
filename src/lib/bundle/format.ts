@@ -103,6 +103,8 @@ export const DocumentLineSchema = z.object({
     sourcePath: z.string().max(500).nullish(),
     // Its chunks were made otherwise than the manifest's chunking says; absent from older bundles: as the manifest.
     stale: z.boolean().optional(),
+    // Document.emptyContent: a page without content, exported without chunk; absent from older bundles.
+    emptyContent: z.boolean().nullish(),
     // Its original file in the bundle, files/<checksum>; null for a Drive document exported without its file.
     file: z.string().refine((path) => /^files\/[a-f0-9]{64}$/.test(path)).nullable(),
 }).refine(

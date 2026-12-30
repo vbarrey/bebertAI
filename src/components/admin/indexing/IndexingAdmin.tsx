@@ -56,7 +56,7 @@ function DateTime({ value }: { value: Date | null }) {
   );
 }
 
-export function IndexingAdmin({ overview: { counts, stale, jobs } }: { overview: IndexingOverview }) {
+export function IndexingAdmin({ overview: { counts, stale, empty, jobs } }: { overview: IndexingOverview }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
 
@@ -102,6 +102,10 @@ export function IndexingAdmin({ overview: { counts, stale, jobs } }: { overview:
                 <span className="text-sm font-medium tabular-nums">{counts[status]}</span>
               </li>
             ))}
+            <li className="flex items-center gap-2 rounded-md border px-3 py-2">
+              <span className="text-sm text-muted-foreground">Pages sans contenu exploitable</span>
+              <span className="text-sm font-medium tabular-nums">{empty}</span>
+            </li>
           </ul>
 
           <div className="flex flex-col gap-2 sm:flex-row">

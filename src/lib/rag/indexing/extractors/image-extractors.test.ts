@@ -10,7 +10,7 @@ import { PngExtractor, readPngMetadata } from "./png-extractor";
 import { JpgExtractor, readJpgMetadata } from "./jpg-extractor";
 import { buildImageBlocks } from "../indexing-utils";
 import { RecursiveCharacterChunker } from "../chunkers/RecursiveChunker";
-import { retryWhileBusy, TRUNCATED_WARNING } from "../vision";
+import { readVisionAnswer, retryWhileBusy, TRUNCATED_WARNING } from "../vision";
 import { defaultPipelineParameters } from "@/lib/pipeline/default";
 
 const NO_VISION = defaultPipelineParameters.extraction;
@@ -183,7 +183,7 @@ describe("image extractors", () => {
         const calls: [unknown, Buffer][] = [];
         const extractor = new PngExtractor(VISION, async (vision, image) => {
             calls.push([vision, image]);
-            return { text: "Description : Ordre de marche d'un bataillon, 1944.\nTranscription : Marschbefehl", truncated: false };
+            return { text: "Description : Ordre de marche d'un bataillon, 1944.\nTranscription : Marschbefehl", truncated: false, empty: false };
         });
 
         const { blocks } = await extractor.extract(...await file("RH_8_2606_0460.png", content));
@@ -195,18 +195,16 @@ describe("image extractors", () => {
         }]);
     });
 
-    it("indexes a blank page with its name and the description alone", async () => {
-        const extractor = new JpgExtractor(VISION, async () => ({ text: "Description : Page vierge.\nTranscription :", truncated: false }));
-        const extraction = await extractor.extract(...await file("RH_8_2637_0309.jpg", jpg([])));
+    it("tells an empty page, unless human-written metadata says something", async () => {
+        const blank = async () => ({ text: "Description : Page vierge.", truncated: false, empty: true });
 
-        const chunks = await new RecursiveCharacterChunker({ chunkSize: 1000, chunkOverlap: 200 }).chunk(extraction);
-
-        assert.equal(chunks.length, 1);
-        assert.match(chunks[0]!.text, /Page vierge/);
+        assert.equal((await new JpgExtractor(VISION, blank).extract(...await file("RH_8_2637_0309.jpg", jpg([])))).empty, true);
+        assert.equal((await new PngExtractor(VISION, blank).extract(...await file("titled.png", png([["tEXt", latin1("Title\0Bataillon")]])))).empty, false);
+        assert.equal((await new JpgExtractor(NO_VISION).extract(...await file("unread.jpg", jpg([])))).empty, undefined);
     });
 
     it("indexes a transcription cut by the model's limit with a warning", async () => {
-        const extractor = new JpgExtractor(VISION, async () => ({ text: "Transcription : Marsch", truncated: true }));
+        const extractor = new JpgExtractor(VISION, async () => ({ text: "Transcription : Marsch", truncated: true, empty: false }));
         const extraction = await extractor.extract(...await file("dense.jpg", jpg([])));
 
         assert.match(extraction.blocks[0]!.text, /Marsch$/);
@@ -219,6 +217,29 @@ describe("image extractors", () => {
         });
 
         await assert.rejects(extractor.extract(...await file("scan.jpg", jpg([]))), /Crédits Anthropic insuffisants/);
+    });
+});
+
+describe("readVisionAnswer", () => {
+    it("indexes the description and the transcription as before the verdict, with the verdict", () => {
+        const answer = JSON.stringify({ contenu: "informatif", description: "Ordre de marche, 1944.", transcription: "Marschbefehl" });
+
+        assert.deepEqual(readVisionAnswer(answer), { text: "Description : Ordre de marche, 1944.\n\nTranscription : Marschbefehl", empty: false });
+        assert.deepEqual(
+            readVisionAnswer(JSON.stringify({ contenu: "vide", description: "Page vierge de papier crème.", transcription: "" })),
+            { text: "Description : Page vierge de papier crème.", empty: true },
+        );
+    });
+
+    it("keeps what a cut answer read, never empty", () => {
+        assert.deepEqual(
+            readVisionAnswer(String.raw`{"contenu":"vide","description":"Rapport \"secret\"","transcription":"Geheim\nKommando \u00`, true),
+            { text: 'Description : Rapport "secret"\n\nTranscription : Geheim\nKommando', empty: false },
+        );
+    });
+
+    it("indexes an answer that is not the JSON asked for as it is", () => {
+        assert.deepEqual(readVisionAnswer("Description : Plan.\n"), { text: "Description : Plan.", empty: false });
     });
 });
 

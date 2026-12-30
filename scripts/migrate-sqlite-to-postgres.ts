@@ -57,7 +57,7 @@ export type MigrationResult = {
   cleaned: Record<string, number>;
 };
 
-/** The migrations of the SQLite file must all be applied: its columns are then those of the PostgreSQL schema. */
+/** The migrations of the SQLite file must all be applied: its columns are then those of the PostgreSQL baseline. */
 function checkSqliteMigrations(sqlite: Database.Database) {
   const applied = new Set(
     sqlite.prepare(`SELECT "migration_name" FROM "_prisma_migrations" WHERE "finished_at" IS NOT NULL AND "rolled_back_at" IS NULL`)
@@ -108,7 +108,9 @@ export async function migrateSqliteToPostgres(sqlitePath: string, databaseUrl: s
     let chunkCharacters = 0;
 
     for (const table of TABLES) {
-      const tableColumns = columns.get(table)!;
+      // The columns added since the last SQLite version keep their default.
+      const inSqlite = new Set((sqlite.pragma(`table_info(${quote(table)})`) as { name: string }[]).map(({ name }) => name));
+      const tableColumns = columns.get(table)!.filter(({ name }) => inSqlite.has(name));
       const list = tableColumns.map(({ name }) => quote(name)).join(", ");
       const batchSize = Math.floor(PARAMETERS_PER_INSERT / tableColumns.length);
       let batch: unknown[][] = [];

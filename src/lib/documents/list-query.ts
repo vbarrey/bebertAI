@@ -15,7 +15,8 @@ export type DocumentSortColumn = (typeof documentSortColumns)[number];
 
 export const documentListQuerySchema = z.object({
   search: z.string().trim().max(200).default(""),
-  status: z.union([z.literal("ALL"), z.enum(IndexingStatus)]).default("ALL"),
+  // "EMPTY": the pages without content (Document.emptyContent), whatever their status.
+  status: z.union([z.literal("ALL"), z.literal("EMPTY"), z.enum(IndexingStatus)]).default("ALL"),
   // "LIBRARY", or the id of the project the documents were imported for.
   location: z.string().min(1).max(100).default("ALL"),
   // The newest first, as long as no column is sorted.

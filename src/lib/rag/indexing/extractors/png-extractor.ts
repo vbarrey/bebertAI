@@ -84,11 +84,14 @@ export class PngExtractor implements DocumentExtractor {
     const buffer = await readFile(filePath);
     const { vision } = this.parameters;
     const read = vision.modelName ? await this.describe(vision, buffer) : undefined;
+    const metadata = readPngMetadata(buffer);
 
     return {
-      blocks: buildImageBlocks(document.displayName, readPngMetadata(buffer), read?.text),
+      blocks: buildImageBlocks(document.displayName, metadata, read?.text),
       language: document.language ?? undefined,
       ...(read?.truncated ? { warning: TRUNCATED_WARNING } : {}),
+      // Its human-written metadata is worth indexing, whatever the image shows.
+      ...(read ? { empty: read.empty && metadata.length === 0 } : {}),
     };
   }
 }

@@ -133,6 +133,16 @@ docker compose up -d --build                  # relit /app/data/database/beberta
 
 Le fichier `bebertai.db` peut être supprimé du volume `data` une fois la nouvelle version validée.
 
+### Pages sans contenu exploitable (images déjà lues par la vision)
+
+Les images lues depuis cette version sont classées à leur lecture. Celles lues avant le sont depuis leur description
+enregistrée, sans relire les images (≈ 1 $ pour 27 000 descriptions avec Claude Haiku 5.5) :
+
+```sh
+docker compose run --rm --no-deps app npm run classify:empty-pages -- --dry-run --limit 300   # coût estimé, comptes et exemples, rien d'écrit
+docker compose run --rm --no-deps app npm run classify:empty-pages                            # applique ; relançable, ne refait que le reste
+```
+
 ### Passage à la 0.4.0 (configuration d'IA unique, version SQLite)
 
 La migration `20261230120000_instance_config` garde les fournisseurs et le pipeline de l'administrateur le plus ancien,

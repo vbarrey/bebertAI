@@ -230,6 +230,14 @@ describe("AnthropicProvider describeImage", () => {
         });
     });
 
+    it("asks for the JSON schema given, with the output settings of the model", async () => {
+        const { client, requests } = provider({ stop_reason: "end_turn", content: [{ type: "text", text: "{}" }] });
+        const format = { type: "object", properties: { contenu: { type: "string" } }, required: ["contenu"] };
+
+        await client.describeImage({ ...input, format });
+        assert.deepEqual(requests[0]!.output_config, { effort: "low", format: { type: "json_schema", schema: { additionalProperties: false, ...format } } });
+    });
+
     it("tells when max_tokens cut the transcription", async () => {
         const { client } = provider({ stop_reason: "max_tokens", content: [{ type: "text", text: "Transcription : Marsch" }] });
 

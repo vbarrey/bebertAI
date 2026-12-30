@@ -103,7 +103,11 @@ export async function usersWithOnlyStaleVectors(): Promise<string[]> {
     where: {
       documents: {
         some: {},
-        none: { indexingStatus: { in: [IndexingStatus.PROCESSED, IndexingStatus.PENDING, IndexingStatus.PROCESSING] } },
+        // An empty page has no vector: it does not keep a collection.
+        none: {
+          indexingStatus: { in: [IndexingStatus.PROCESSED, IndexingStatus.PENDING, IndexingStatus.PROCESSING] },
+          OR: [{ emptyContent: null }, { emptyContent: false }],
+        },
       },
     },
     select: { id: true },

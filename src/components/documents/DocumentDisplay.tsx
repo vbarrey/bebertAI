@@ -20,8 +20,10 @@ import type { IndexingSteps } from "@/lib/queue/types";
 import { defaultDocumentListQuery, type DocumentListQuery, type DocumentSortColumn } from "@/lib/documents/list-query";
 import type { DocumentRow, DocumentStats, DocumentsPage } from "@/lib/queries/document";
 
-const toIndexingStatus = (status: string): IndexingStatus | "ALL" => {
+const toIndexingStatus = (status: string): IndexingStatus | "ALL" | "EMPTY" => {
     switch (status) {
+        case "EMPTY":
+            return "EMPTY";
         case "PROCESSED":
             return IndexingStatus.PROCESSED;
         case "PENDING":
@@ -51,6 +53,7 @@ const statusOptions = [
     { label: "Annulé", value: IndexingStatus.CANCELLED },
     { label: "À réindexer", value: IndexingStatus.NEEDREINDEX },
     { label: "Jamais indexé", value: IndexingStatus.UNPLANNED },
+    { label: "Sans contenu exploitable", value: "EMPTY" },
 ];
 
 const jobStatusToIndexingStatus: Partial<Record<JobStatus, IndexingStatus>> = {
@@ -97,7 +100,7 @@ export function DocumentsDisplay({ initialPage, stats, googleDriveResult, projec
     const router = useRouter();
     const [searchInput, setSearchInput] = useState("");
     const [search, setSearch] = useState("");
-    const [statusFilter, setStatusFilter] = useState<"ALL" | IndexingStatus>("ALL");
+    const [statusFilter, setStatusFilter] = useState<"ALL" | "EMPTY" | IndexingStatus>("ALL");
     const [locationFilter, setLocationFilter] = useState<LocationFilter>("ALL");
     const [sort, setSort] = useState<Pick<DocumentListQuery, "sort" | "order">>({
         sort: defaultDocumentListQuery.sort,
@@ -124,7 +127,7 @@ export function DocumentsDisplay({ initialPage, stats, googleDriveResult, projec
     };
 
     const statusCount = (status: string) =>
-        status === "ALL" ? stats.total : stats.counts[status as IndexingStatus] ?? 0;
+        status === "ALL" ? stats.total : status === "EMPTY" ? stats.empty : stats.counts[status as IndexingStatus] ?? 0;
 
     const selectedDocuments = documents.filter((d) => rowSelection[d.id]);
 
