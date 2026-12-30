@@ -38,7 +38,7 @@ export async function deleteDocuments(documentIds: string[]): Promise<DocumentAc
 }
 
 /**
- * One request and one new rendering of the page for a whole selection. One after the other: SQLite transactions.
+ * One request and one new rendering of the page for a whole selection. One after the other: serializable transactions.
  * The pages listing the documents are rendered again, and sent back with the result to the page that called.
  */
 async function runOnEach<T>(

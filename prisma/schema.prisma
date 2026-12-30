@@ -3,7 +3,7 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlite"
+  provider = "postgresql"
 }
 
 // The instance's pipeline, set by the admins: a single row.
@@ -241,6 +241,7 @@ model Document {
 
   @@unique([userId, checksum])
   @@index([displayName])
+  @@index([sourceRef])
   @@index([ownerProjectId])
 }
 

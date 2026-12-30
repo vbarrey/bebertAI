@@ -5,14 +5,14 @@
  */
 import "dotenv/config";
 import { execFile } from "node:child_process";
-import { copyFile, mkdir, readdir, readFile, rm } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm } from "node:fs/promises";
 import { openAsBlob } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 
 import { QdrantClient } from "@qdrant/js-client-rest";
 
-const DATABASE_PATH = (process.env.DATABASE_URL ?? "file:./data/database/bebertai.db").replace(/^file:/, "");
+const DATABASE_URL = process.env.DATABASE_URL ?? "postgresql://bebert:bebert@localhost:5432/bebertai";
 const DOCUMENTS_PATH = process.env.DOCUMENTS_STORAGE_PATH ?? "./data/documents";
 const QDRANT_URL = process.env.QDRANT_URL ?? "http://localhost:6333";
 
@@ -22,11 +22,9 @@ async function main() {
   const directory = process.argv[2];
   if (!directory) throw new Error("Usage : npx tsx scripts/restore.ts <dossier de sauvegarde>");
 
-  // The journal files of the replaced database, if any, would be replayed on the restored one.
-  await mkdir(path.dirname(DATABASE_PATH), { recursive: true });
-  await Promise.all(["", "-journal", "-wal", "-shm"].map((suffix) => rm(DATABASE_PATH + suffix, { force: true })));
-  await copyFile(path.join(directory, "bebertai.db"), DATABASE_PATH);
-  console.log(`Base restaurée : ${DATABASE_PATH}`);
+  // Every table dropped and recreated from the dump, all or nothing.
+  await run("pg_restore", ["--clean", "--if-exists", "--no-owner", "--single-transaction", "--dbname", DATABASE_URL, path.join(directory, "bebertai.dump")]);
+  console.log("Base restaurée.");
 
   await rm(DOCUMENTS_PATH, { recursive: true, force: true });
   await mkdir(DOCUMENTS_PATH, { recursive: true });

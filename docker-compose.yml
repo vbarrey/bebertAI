@@ -36,7 +36,8 @@ services:
         required: false
 
     environment: &services-env
-      DATABASE_URL: file:/app/data/database/bebertai.db
+      # POSTGRES_PASSWORD in .env: letters and digits only (openssl rand -hex 24), it is part of this address.
+      DATABASE_URL: postgresql://bebert:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD manque dans .env}@postgres:5432/bebertai
       DOCUMENTS_STORAGE_PATH: /app/data/documents
       BUNDLES_PATH: /app/data/bundles
       REDIS_URL: redis://redis:6379
@@ -50,6 +51,8 @@ services:
       - data:/app/data
 
     depends_on:
+      postgres:
+        condition: service_healthy
       redis:
         condition: service_started
       qdrant:
@@ -82,7 +85,7 @@ services:
       app:
         condition: service_healthy
 
-  # Every night at 3:00 UTC, the database, the documents and the Qdrant collections into ./backups on the server
+  # Every night at 3:00 UTC, the database (pg_dump), the documents and the Qdrant collections into ./backups on the server
   # (scripts/backup.ts: the 4 latest backups and the 2 latest Sunday ones are kept). By hand:
   # docker compose exec backup npm run backup (the script needs the react-server condition: see package.json)
   backup:
@@ -104,6 +107,22 @@ services:
       app:
         condition: service_healthy
 
+  # Reached by the other services only, on the network of docker compose: no port published.
+  postgres:
+    image: postgres:17.12-alpine
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      POSTGRES_USER: bebert
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD manque dans .env}
+      POSTGRES_DB: bebertai
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "bebert", "-d", "bebertai"]
+      interval: 5s
+      start_period: 30s
+
   redis:
     image: redis:8.10-alpine
     restart: unless-stopped
@@ -118,6 +137,7 @@ services:
 
 volumes:
   data:
+  postgres:
   qdrant:
   caddy_data:
   caddy_config:

@@ -15,9 +15,9 @@ import { promisify } from "node:util";
 
 import { QdrantClient } from "@qdrant/js-client-rest";
 
-import { prisma } from "@/lib/prisma";
 import { backupsToDelete } from "@/lib/backups";
 
+const DATABASE_URL = process.env.DATABASE_URL ?? "postgresql://bebert:bebert@localhost:5432/bebertai";
 const BACKUP_PATH = process.env.BACKUP_PATH ?? "./data/backups";
 const DOCUMENTS_PATH = process.env.DOCUMENTS_STORAGE_PATH ?? "./data/documents";
 const QDRANT_URL = process.env.QDRANT_URL ?? "http://localhost:6333";
@@ -25,9 +25,8 @@ const QDRANT_URL = process.env.QDRANT_URL ?? "http://localhost:6333";
 const run = promisify(execFile);
 
 async function backUp(directory: string) {
-  // A consistent copy of the database, taken while the other processes keep working.
-  const databaseCopy = path.resolve(directory, "bebertai.db").replaceAll("\\", "/").replaceAll("'", "''");
-  await prisma.$executeRawUnsafe(`VACUUM INTO '${databaseCopy}'`);
+  // A consistent copy of the database (a single snapshot), taken while the other processes keep working.
+  await run("pg_dump", ["--format=custom", "--file=bebertai.dump", "--dbname", DATABASE_URL], { cwd: directory });
 
   await mkdir(DOCUMENTS_PATH, { recursive: true });
   // Run from the backup directory, forward slashes: on Windows, GNU tar takes "C:" for a remote host and "\\" for escapes.
@@ -81,6 +80,5 @@ if (require.main === module) {
     .catch((error) => {
       console.error("Sauvegarde échouée :", error);
       process.exitCode = 1;
-    })
-    .finally(() => prisma.$disconnect());
+    });
 }

@@ -1,15 +1,11 @@
 import assert from "node:assert/strict";
-import { execSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import { after, before, describe, it } from "node:test";
 
-// A database of its own, created by the migrations: set before the modules reading DATABASE_URL are loaded.
-const directory = mkdtempSync(path.join(tmpdir(), "bebert-auth-"));
-process.env.DATABASE_URL = `file:${path.join(directory, "test.db").replaceAll("\\", "/")}`;
+import { createTestDatabase } from "@/lib/test-database";
+
+// A database of its own (src/lib/test-database.ts): created before the modules reading DATABASE_URL are loaded.
+const database = createTestDatabase("auth");
 process.env.BETTER_AUTH_SECRET = "test-secret-for-the-auth-test-only-0123456789";
-execSync("npx prisma migrate deploy", { env: process.env, stdio: "ignore" });
 
 // Loaded in before(): the project compiles to CommonJS, without top-level await.
 let auth: typeof import("@/lib/auth").auth;
@@ -30,7 +26,7 @@ describe("auth: the name a user gives himself", () => {
 
   after(async () => {
     await prisma.$disconnect();
-    rmSync(directory, { recursive: true, force: true });
+    await database.drop();
   });
 
   for (const name of ["", "   ", "x".repeat(101)]) {

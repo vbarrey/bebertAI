@@ -63,7 +63,7 @@ async function documentIds(where: Prisma.DocumentWhereInput) {
 }
 
 /**
- * One after the other (SQLite transactions). Each job reads the pipeline once its document is PENDING, like the other
+ * One after the other (serializable transactions, src/lib/prisma.ts). Each job reads the pipeline once its document is PENDING, like the other
  * paths that enqueue: a pipeline change saved meanwhile either sees it PENDING and is refused, or is the one read.
  */
 async function reindexEach(documentIds: string[]): Promise<AdminIndexingResult> {

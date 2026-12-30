@@ -1,7 +1,7 @@
 # Déploiement de Bebert AI
 
 Un serveur Linux, Docker et un nom de domaine. Tout tourne avec docker compose : l'app, le worker d'indexation,
-Redis, Qdrant, Caddy (HTTPS) et les sauvegardes. Les modèles d'IA sont ceux des fournisseurs distants, ajoutés
+PostgreSQL, Redis, Qdrant, Caddy (HTTPS) et les sauvegardes. Les modèles d'IA sont ceux des fournisseurs distants, ajoutés
 par un administrateur avec la clé API de l'instance : aucun GPU n'est nécessaire.
 
 ## 1. Prérequis
@@ -27,8 +27,10 @@ Dans `.env`, renseigner :
 | `BETTER_AUTH_SECRET` | `openssl rand -base64 32` |
 | `ENCRYPTION_KEY` | `openssl rand -base64 32` : **à ne jamais changer ni perdre**, les clés API et les connexions Google Drive enregistrées en dépendent |
 | `ADMIN_EMAIL` | l'adresse du premier administrateur |
+| `POSTGRES_PASSWORD` | `openssl rand -hex 24` (lettres et chiffres seulement : il entre dans l'adresse de la base) : **à ne pas changer** une fois la base créée |
 
-L'app refuse de démarrer sans `BETTER_AUTH_SECRET` ni `ENCRYPTION_KEY`.
+L'app refuse de démarrer sans `BETTER_AUTH_SECRET` ni `ENCRYPTION_KEY`, docker compose sans `POSTGRES_PASSWORD`.
+PostgreSQL n'est joignable que par les autres services (aucun port publié), ses données sont dans le volume `postgres`.
 
 ```sh
 docker compose up -d --build
@@ -69,9 +71,60 @@ git pull
 docker compose up -d --build
 ```
 
-Les migrations de la base s'appliquent seules au démarrage de l'app.
+Les migrations de la base s'appliquent seules au démarrage de l'app, chacune dans une transaction (PostgreSQL) : une
+migration qui échoue ne laisse rien à moitié fait.
 
-### Passage à la 0.4.0 (configuration d'IA unique)
+### Passage à PostgreSQL (depuis une version SQLite)
+
+Jusqu'à la 0.4.x, la base était un fichier SQLite (`/app/data/database/bebertai.db` dans le volume `data`). Les
+versions suivantes utilisent le service `postgres` ; `scripts/migrate-sqlite-to-postgres.ts` y recopie les données
+(ids, dates, JSON, comptes et sessions compris), en une transaction, et compare le nombre de lignes de chaque table et
+quelques valeurs avant de valider. Le fichier SQLite n'est que lu : il reste le moyen de revenir en arrière. Les vecteurs
+(Qdrant) et les documents ne bougent pas. Durée mesurée : 6 s pour 28 000 documents, 30 000 tâches d'indexation et
+25 000 embeddings en cache.
+
+1. **La base SQLite doit être à jour** : la dernière version SQLite (0.4.x, voir « Passage à la 0.4.0 ») doit tourner ;
+   l'outil refuse une base dont des migrations manquent.
+2. Attendre que rien ne soit en cours d'indexation ni d'import (Administration > Indexation), puis :
+
+```sh
+docker compose stop caddy                     # plus d'accès des utilisateurs
+docker compose exec backup npm run backup     # dernière sauvegarde SQLite (bebertai.db), gardée par la rotation 4 jours
+docker compose stop app worker backup         # plus rien n'écrit dans le fichier SQLite
+
+git fetch --tags
+git checkout <version PostgreSQL>
+echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)" >> .env
+docker compose build
+
+docker compose up -d postgres redis qdrant
+docker compose run --rm --no-deps app npx prisma migrate deploy
+docker compose run --rm --no-deps app npx tsx scripts/migrate-sqlite-to-postgres.ts /app/data/database/bebertai.db
+# Affiche les lignes de chaque table puis « Migration terminée et vérifiée » ; sinon rien n'est écrit.
+
+docker compose up -d
+docker compose ps                             # l'app « healthy »
+docker compose exec backup npm run backup     # première sauvegarde PostgreSQL (bebertai.dump)
+```
+
+Contrôler : connexion, page Documents (même total), une question dans le chat, Administration > Indexation.
+
+**Si la migration échoue** : rien n'a été écrit dans PostgreSQL (une transaction) ; corriger la cause et la relancer.
+Une base PostgreSQL non vide est refusée : si l'app a démarré avant la copie (elle crée l'invitation du premier
+administrateur et les capacités des modèles), repartir d'un volume neuf : `docker compose rm -sf postgres`,
+`docker volume rm <projet>_postgres`, puis reprendre à `docker compose up -d postgres redis qdrant`.
+
+**Retour arrière** (tant que le fichier SQLite est là, mais ce qui a été écrit dans PostgreSQL depuis est perdu) :
+
+```sh
+docker compose stop caddy app worker backup
+git checkout v0.4.x                           # le tag SQLite qui était en production
+docker compose up -d --build                  # relit /app/data/database/bebertai.db, le volume postgres est ignoré
+```
+
+Le fichier `bebertai.db` peut être supprimé du volume `data` une fois la nouvelle version validée.
+
+### Passage à la 0.4.0 (configuration d'IA unique, version SQLite)
 
 La migration `20261230120000_instance_config` garde les fournisseurs et le pipeline de l'administrateur le plus ancien,
 supprime ceux des autres utilisateurs et passe en « à réindexer » leurs documents dont l'embedding différait. Elle
@@ -130,7 +183,7 @@ docker compose up -d --build
 
 Le service `backup` sauvegarde chaque nuit à 3 h (UTC), dans `./backups/<date>` sur le serveur :
 
-- `bebertai.db` : la base, copiée à chaud ;
+- `bebertai.dump` : la base (`pg_dump`, format custom), copiée à chaud en un seul instantané cohérent ;
 - `documents.tar.gz` : les fichiers importés ;
 - `qdrant/` : un snapshot de chaque collection et la liste des alias.
 
@@ -143,19 +196,17 @@ docker compose exec backup npm run backup
 Les sauvegardes restent sur le serveur : elles ne protègent pas d'une panne de son disque. Les copier ailleurs
 (un autre serveur, un stockage S3) dès que possible.
 
-**Ne pas copier `bebertai.db` à la main pendant que l'app tourne** : une copie prise au milieu d'une écriture est
-incohérente. Utiliser le script de sauvegarde, qui copie la base de façon sûre.
-
 ## 5. Restauration
 
 ```sh
 docker compose stop caddy app worker backup    # plus d'écriture pendant la restauration
-docker compose up -d qdrant
+docker compose up -d postgres qdrant
 docker compose run --rm --no-deps backup npx tsx scripts/restore.ts /app/backups/<date>
 docker compose up -d
 ```
 
-La base, les documents et les collections Qdrant sont remplacés par ceux de la sauvegarde.
+La base (`pg_restore --clean`, en une transaction), les documents et les collections Qdrant sont remplacés par ceux de
+la sauvegarde. Les sauvegardes d'avant PostgreSQL (`bebertai.db`) se restaurent avec la version SQLite qui les a faites.
 
 ## 6. Charge
 

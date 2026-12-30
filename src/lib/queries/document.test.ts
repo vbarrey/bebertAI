@@ -1,17 +1,13 @@
 import assert from "node:assert/strict";
-import { execSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import { after, before, describe, it } from "node:test";
+
+import { createTestDatabase } from "@/lib/test-database";
 
 import { defaultDocumentListQuery, type DocumentListQuery } from "@/lib/documents/list-query";
 
-// A database of its own, created by the migrations: set before the modules reading DATABASE_URL are loaded.
-const directory = mkdtempSync(path.join(tmpdir(), "bebert-documents-page-"));
+// A database of its own (src/lib/test-database.ts): created before the modules reading DATABASE_URL are loaded.
 process.env.ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64");
-process.env.DATABASE_URL = `file:${path.join(directory, "test.db").replaceAll("\\", "/")}`;
-execSync("npx prisma migrate deploy", { env: process.env, stdio: "ignore" });
+const database = createTestDatabase("documents-page");
 
 let prisma: typeof import("@/lib/prisma").prisma;
 let documents: typeof import("@/lib/queries/document");
@@ -61,7 +57,7 @@ describe("documents page: sorted, filtered and sliced by the database", () => {
 
   after(async () => {
     await prisma.$disconnect();
-    rmSync(directory, { recursive: true, force: true });
+    await database.drop();
   });
 
   it("the newest first by default, the user's documents only", async () => {

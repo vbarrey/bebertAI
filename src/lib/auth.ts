@@ -16,7 +16,7 @@ export const auth = betterAuth({
   // The build loads this module without the secret, which is only given at run time (and required at the start of the server).
   ...(process.env.NEXT_PHASE === "phase-production-build" && { secret: "build-only-placeholder-never-used-at-run-time" }),
   baseURL: env.APP_URL,
-  database: prismaAdapter(prisma, { provider: "sqlite" }),
+  database: prismaAdapter(prisma, { provider: "postgresql" }),
 
   emailAndPassword: {
     enabled: true,

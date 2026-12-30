@@ -1,16 +1,14 @@
 import assert from "node:assert/strict";
-import { execSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
 
+import { createTestDatabase } from "@/lib/test-database";
+
 import type { IndexingStatus } from "@prisma/client";
 
-// A database of its own, created by the migrations: set before the modules reading DATABASE_URL are loaded.
-const directory = mkdtempSync(path.join(tmpdir(), "bebert-admin-indexing-"));
-process.env.DATABASE_URL = `file:${path.join(directory, "test.db").replaceAll("\\", "/")}`;
-execSync("npx prisma migrate deploy", { env: process.env, stdio: "ignore" });
+// A database of its own (src/lib/test-database.ts): created before the modules reading DATABASE_URL are loaded.
+const database = createTestDatabase("admin-indexing");
 
 // Loaded in before(): the project compiles to CommonJS, without top-level await.
 let prisma: typeof import("@/lib/prisma").prisma;
@@ -53,7 +51,7 @@ describe("admin indexing overview: every user's documents and jobs", () => {
 
   after(async () => {
     await prisma.$disconnect();
-    rmSync(directory, { recursive: true, force: true });
+    await database.drop();
   });
 
   it("counts the documents of both users, every status present", async () => {

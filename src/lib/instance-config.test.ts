@@ -1,171 +1,11 @@
 import assert from "node:assert/strict";
-import { execSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import { after, before, describe, it, mock } from "node:test";
 
-// A database of its own, created by the migrations: set before the modules reading DATABASE_URL are loaded.
-const directory = mkdtempSync(path.join(tmpdir(), "bebert-instance-config-"));
+import { createTestDatabase } from "@/lib/test-database";
+
+// A database of its own (src/lib/test-database.ts): created before the modules reading DATABASE_URL are loaded.
 process.env.ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64");
-process.env.DATABASE_URL = `file:${path.join(directory, "test.db").replaceAll("\\", "/")}`;
-execSync("npx prisma migrate deploy", { env: process.env, stdio: "ignore" });
-
-// better-sqlite3 ships no types: the little used here.
-type Database = {
-  exec(sql: string): void;
-  prepare(sql: string): { all(...parameters: unknown[]): Record<string, unknown>[] };
-  close(): void;
-};
-const Database = createRequire(__filename)("better-sqlite3") as new (file: string) => Database;
-
-const MIGRATIONS = path.join("prisma", "migrations");
-const INSTANCE_CONFIG = "20261230120000_instance_config";
-const migrationSql = (name: string) => readFileSync(path.join(MIGRATIONS, name, "migration.sql"), "utf8");
-
-/** A database at the state just before the instance configuration, as production is. */
-function databaseBeforeInstanceConfig(name: string): Database {
-  const db = new Database(path.join(directory, name));
-  const migrations = readdirSync(MIGRATIONS, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && entry.name < INSTANCE_CONFIG)
-    .map((entry) => entry.name)
-    .sort();
-  for (const migration of migrations) db.exec(migrationSql(migration));
-  return db;
-}
-
-const NOW = "2026-12-30T12:00:00.000Z";
-const sql = (value: string | null) => (value === null ? "NULL" : `'${value.replaceAll("'", "''")}'`);
-
-function insertUser(db: Database, id: string, role: string, createdAt: string) {
-  db.exec(`INSERT INTO "User" ("id", "name", "email", "role", "createdAt", "updatedAt")
-    VALUES (${sql(id)}, ${sql(id)}, ${sql(`${id}@example.com`)}, ${sql(role)}, ${sql(createdAt)}, ${sql(NOW)});`);
-}
-
-function insertProvider(db: Database, id: string, userId: string, type: string, models: string[]) {
-  db.exec(`INSERT INTO "AIProvider" ("id", "userId", "name", "type", "source", "configuration", "updatedAt", "defaultModelId")
-    VALUES (${sql(id)}, ${sql(userId)}, ${sql(id)}, ${sql(type)}, 'REMOTE', '{}', ${sql(NOW)}, NULL);`);
-  for (const model of models) {
-    db.exec(`INSERT INTO "AIModel" ("id", "providerId", "name", "updatedAt") VALUES (${sql(model)}, ${sql(id)}, ${sql(model)}, ${sql(NOW)});`);
-    db.exec(`INSERT INTO "_AIModelToAIModelCapability" ("A", "B") VALUES (${sql(model)}, 'capability-generation');`);
-  }
-  db.exec(`UPDATE "AIProvider" SET "defaultModelId" = ${sql(models[0])} WHERE "id" = ${sql(id)};`);
-}
-
-/** The stored JSON of a pipeline: only what the migration compares, written by JSON.stringify like the app does. */
-function pipeline(embedding: { providerId: string; modelName: string }, generation: { providerId: string; modelName: string }) {
-  return JSON.stringify({
-    extraction: { ocrEnabled: false, ocrMinCharsPerPage: 50, ocrLanguages: ["fra", "eng"] },
-    chunking: { chunkSize: 300, chunkOverlap: 50 },
-    embedding: { ...embedding, sparse: { k: 1.2, b: 0.75, asciiFolding: true } },
-    generation,
-  });
-}
-
-function insertPipeline(db: Database, userId: string, parameters: string) {
-  db.exec(`INSERT INTO "PipelineParameters" ("userId", "parameters", "updatedAt") VALUES (${sql(userId)}, ${sql(parameters)}, ${sql(NOW)});`);
-}
-
-function insertDocument(db: Database, id: string, userId: string, indexingStatus: string) {
-  db.exec(`INSERT INTO "Document" ("id", "userId", "displayName", "format", "checksum", "sourceType", "updatedAt", "indexingStatus")
-    VALUES (${sql(id)}, ${sql(userId)}, ${sql(id)}, 'TXT', ${sql(id)}, 'LOCAL', ${sql(NOW)}, ${sql(indexingStatus)});`);
-}
-
-function insertConversation(db: Database, id: string, userId: string, modelId: string | null) {
-  db.exec(`INSERT INTO "Conversation" ("id", "userId", "updatedAt", "modelId") VALUES (${sql(id)}, ${sql(userId)}, ${sql(NOW)}, ${sql(modelId)});`);
-}
-
-const column = (db: Database, query: string) => db.prepare(query).all().map((row) => Object.values(row)[0]);
-
-describe("instance config migration", () => {
-  it("keeps the oldest admin's providers and pipeline, moves the others' conversations, flags the stale documents", () => {
-    const db = databaseBeforeInstanceConfig("migration.db");
-    db.exec(`INSERT INTO "AIModelCapability" ("id", "name") VALUES ('capability-generation', 'GENERATION');`);
-
-    insertUser(db, "admin-old", "admin", "2026-01-01T00:00:00.000Z");
-    insertUser(db, "user", "user", "2026-02-01T00:00:00.000Z");
-    insertUser(db, "admin-new", "admin", "2026-03-01T00:00:00.000Z");
-
-    insertProvider(db, "provider-admin-old", "admin-old", "DEEPINFRA", ["model-admin-old-chat", "model-admin-old-embed"]);
-    // Same type and model as the admin's, from another account: the same vectors.
-    insertProvider(db, "provider-user", "user", "DEEPINFRA", ["model-user-chat", "model-user-embed"]);
-    insertProvider(db, "provider-admin-new", "admin-new", "VOYAGE", ["model-admin-new-chat", "model-admin-new-embed"]);
-
-    const adminParameters = pipeline(
-      { providerId: "provider-admin-old", modelName: "Qwen/Qwen3-Embedding-4B" },
-      { providerId: "provider-admin-old", modelName: "model-admin-old-chat" },
-    );
-    insertPipeline(db, "admin-old", adminParameters);
-    insertPipeline(db, "user", pipeline(
-      { providerId: "provider-user", modelName: "Qwen/Qwen3-Embedding-4B" },
-      { providerId: "provider-user", modelName: "model-user-chat" },
-    ));
-    insertPipeline(db, "admin-new", pipeline(
-      { providerId: "provider-admin-new", modelName: "voyage-3.5" },
-      { providerId: "provider-admin-new", modelName: "model-admin-new-chat" },
-    ));
-
-    insertDocument(db, "doc-admin-old", "admin-old", "PROCESSED");
-    insertDocument(db, "doc-user", "user", "PROCESSED");
-    insertDocument(db, "doc-user-failed", "user", "FAILED");
-    insertDocument(db, "doc-admin-new", "admin-new", "PROCESSED");
-    insertDocument(db, "doc-admin-new-failed", "admin-new", "FAILED");
-
-    insertConversation(db, "conversation-admin-old", "admin-old", "model-admin-old-chat");
-    insertConversation(db, "conversation-user", "user", "model-user-chat");
-    insertConversation(db, "conversation-admin-new", "admin-new", "model-admin-new-chat");
-    insertConversation(db, "conversation-default", "user", null);
-
-    db.exec(migrationSql(INSTANCE_CONFIG));
-
-    assert.deepEqual(db.prepare(`SELECT "id", "parameters" FROM "PipelineParameters"`).all(), [{ id: 1, parameters: adminParameters }]);
-    assert.deepEqual(column(db, `SELECT "id" FROM "AIProvider"`), ["provider-admin-old"]);
-    assert.deepEqual(column(db, `SELECT "id" FROM "AIModel" ORDER BY "id"`), ["model-admin-old-chat", "model-admin-old-embed"]);
-    assert.deepEqual(column(db, `SELECT "A" FROM "_AIModelToAIModelCapability" ORDER BY "A"`), ["model-admin-old-chat", "model-admin-old-embed"]);
-
-    assert.deepEqual(db.prepare(`SELECT "id", "modelId" FROM "Conversation" ORDER BY "id"`).all(), [
-      { id: "conversation-admin-new", modelId: "model-admin-old-chat" },
-      { id: "conversation-admin-old", modelId: "model-admin-old-chat" },
-      { id: "conversation-default", modelId: null },
-      { id: "conversation-user", modelId: "model-admin-old-chat" },
-    ]);
-
-    assert.deepEqual(db.prepare(`SELECT "id", "indexingStatus" FROM "Document" ORDER BY "id"`).all(), [
-      { id: "doc-admin-new", indexingStatus: "NEEDREINDEX" },
-      { id: "doc-admin-new-failed", indexingStatus: "FAILED" },
-      { id: "doc-admin-old", indexingStatus: "PROCESSED" },
-      { id: "doc-user", indexingStatus: "PROCESSED" },
-      { id: "doc-user-failed", indexingStatus: "FAILED" },
-    ]);
-
-    assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
-    db.close();
-  });
-
-  it("without admin: no provider and no pipeline left, the conversations on the default model", () => {
-    const db = databaseBeforeInstanceConfig("migration-without-admin.db");
-    db.exec(`INSERT INTO "AIModelCapability" ("id", "name") VALUES ('capability-generation', 'GENERATION');`);
-    insertUser(db, "user", "user", "2026-02-01T00:00:00.000Z");
-    insertProvider(db, "provider-user", "user", "DEEPINFRA", ["model-user-chat"]);
-    insertPipeline(db, "user", pipeline(
-      { providerId: "provider-user", modelName: "Qwen/Qwen3-Embedding-4B" },
-      { providerId: "provider-user", modelName: "model-user-chat" },
-    ));
-    insertDocument(db, "doc-user", "user", "PROCESSED");
-    insertConversation(db, "conversation-user", "user", "model-user-chat");
-
-    db.exec(migrationSql(INSTANCE_CONFIG));
-
-    assert.deepEqual(column(db, `SELECT count(*) FROM "AIProvider"`), [0]);
-    assert.deepEqual(column(db, `SELECT count(*) FROM "AIModel"`), [0]);
-    assert.deepEqual(column(db, `SELECT count(*) FROM "PipelineParameters"`), [0]);
-    assert.deepEqual(column(db, `SELECT "modelId" FROM "Conversation"`), [null]);
-    assert.deepEqual(column(db, `SELECT "indexingStatus" FROM "Document"`), ["NEEDREINDEX"]);
-    assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
-    db.close();
-  });
-});
+const database = createTestDatabase("instance-config");
 
 // Loaded in before(): the project compiles to CommonJS, without top-level await.
 let prisma: typeof import("@/lib/prisma").prisma;
@@ -187,7 +27,7 @@ describe("instance config", () => {
 
   after(async () => {
     await prisma.$disconnect();
-    rmSync(directory, { recursive: true, force: true });
+    await database.drop();
   });
 
   const createDocument = (id: string, userId: string, indexingStatus: "PROCESSED" | "PROCESSING" | "FAILED" | "NEEDREINDEX") =>

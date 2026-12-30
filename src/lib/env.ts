@@ -24,7 +24,7 @@ const EnvSchema = z.object({
   ENCRYPTION_KEY: z.string().optional(),
   GOOGLE_TOKEN_ENCRYPTION_KEY: z.string().optional(),
 
-  DATABASE_URL: z.string().default("file:./data/database/bebertai.db"),
+  DATABASE_URL: z.string().default("postgresql://bebert:bebert@localhost:5432/bebertai"),
   DOCUMENTS_STORAGE_PATH: z.string().default("./data/documents"),
   // The .bebert bundles being exported or imported (src/lib/bundle), deleted after a day.
   BUNDLES_PATH: z.string().default("./data/bundles"),
