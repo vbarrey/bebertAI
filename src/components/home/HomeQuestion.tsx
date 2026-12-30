@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowUp, Library } from "lucide-react";
 import { toast } from "sonner";
@@ -31,6 +31,14 @@ export function HomeQuestion({ providersModels, initialModel, projects, disabled
   const [scope, setScope] = useState(LIBRARY);
   const [model, setModel] = useState(initialModel);
   const [pending, startTransition] = useTransition();
+  // Left before the conversation was opened: neither taken there nor asked later.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   const modelId = providersModels
     .find((provider) => provider.id === model.providerId)
@@ -53,6 +61,7 @@ export function HomeQuestion({ providersModels, initialModel, projects, disabled
     startTransition(async () => {
       try {
         const conversationId = await startConversation(scope === LIBRARY ? null : scope, modelId);
+        if (!mounted.current) return;
         setPendingQuestion(conversationId, asked);
         router.push(`/conversations/${conversationId}`);
       } catch {

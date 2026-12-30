@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { formatDistanceToNow } from "date-fns";
 import { fr } from "date-fns/locale";
-import { Check, FolderPlus } from "lucide-react";
+import { Check, Clock3, FolderPlus } from "lucide-react";
 
 import { Bebert } from "@/components/brand/Bebert";
 import { HomeImport, ReadingRefresh } from "@/components/home/HomeImport";
@@ -17,6 +17,7 @@ import { getPipelineConfig } from "@/lib/pipeline/runtime";
 import { getChatModelOptions } from "@/lib/queries/chat-models";
 import { getRecentConversations, getSidebarTree } from "@/lib/queries/conversation";
 import { getDocumentStats } from "@/lib/queries/document";
+import { getProjects } from "@/lib/queries/project";
 import { requireUser } from "@/lib/session";
 
 export const metadata: Metadata = { title: "Accueil" };
@@ -29,8 +30,8 @@ function ReadingProgress({ status }: { status: SourceStatus }) {
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="font-medium">Lecture de vos documents en cours</span>
-        <span className="text-muted-foreground">{status.ready} sur {status.ready + status.reading} documents prêts</span>
+        <span className="font-medium">Lecture en cours</span>
+        <span className="text-muted-foreground">{status.progressLabel}</span>
       </div>
       <Progress value={status.progress ?? 0} aria-label="Documents prêts" className="h-1.5 rounded-full" />
       {status.ready > 0 && (
@@ -42,8 +43,9 @@ function ReadingProgress({ status }: { status: SourceStatus }) {
 
 export default async function Home() {
   const user = await requireUser();
-  const [tree, recent, stats, drive, providersModels, pipelineConfig] = await Promise.all([
+  const [tree, projects, recent, stats, drive, providersModels, pipelineConfig] = await Promise.all([
     getSidebarTree(user.id),
+    getProjects(user.id),
     getRecentConversations(user.id),
     getDocumentStats(user.id),
     getGoogleDriveConnection(user.id),
@@ -52,8 +54,10 @@ export default async function Home() {
   ]);
 
   const status = sourceStatus(stats.counts);
-  // No document to answer from yet: the page offers to add some first.
-  const firstRun = status.ready === 0;
+  // No document at all: the page offers to add some first. With documents none of which is ready (being read,
+  // to read again after a pipeline change, failed), the usual page says so and the question waits for them.
+  const firstRun = status.total === 0;
+  const noneReady = status.ready === 0;
   const firstName = user.name.trim().split(/\s+/)[0];
 
   // The pipeline generation model while the chat offers it, as a new conversation gets.
@@ -86,35 +90,36 @@ export default async function Home() {
       <HomeImport cards={firstRun} driveConnected={!!drive} />
 
       <section aria-label="Poser une question" className="flex flex-col gap-3">
-        {firstRun && status.reading > 0 && (
-          <div role="status" className="rounded-xl border bg-card px-4 py-3.5 text-sm">
-            <ReadingProgress status={status} />
-          </div>
-        )}
-
         <HomeQuestion
           providersModels={providersModels}
           initialModel={initialModel}
-          projects={tree.projects.map(({ id, name }) => ({ id, name }))}
-          disabled={firstRun}
+          projects={projects.map(({ id, name }) => ({ id, name }))}
+          disabled={noneReady}
         />
 
         {!firstRun && (
           <div role="status" className="flex flex-col gap-3 rounded-xl border bg-muted/40 px-4 py-2.5 text-sm">
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
               <span className="flex items-start gap-2.5">
-                <Check className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+                {noneReady
+                  ? <Clock3 className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+                  : <Check className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />}
                 <span>
-                <strong className="font-semibold">{status.readyLabel}</strong>
+                <strong className="font-semibold">{status.headline}</strong>
                 <span className="text-muted-foreground">
                   {" · "}Google Drive {drive ? "connecté" : "non connecté"}
                 </span>
                 </span>
               </span>
               <Link href="/documents" className="ml-auto font-medium underline-offset-4 hover:underline">
-                Ajouter des documents
+                {noneReady && status.reading === 0 ? "Voir mes documents" : "Ajouter des documents"}
               </Link>
             </div>
+            {noneReady && status.reading === 0 && (
+              <span className="text-xs text-muted-foreground">
+                Lancez la lecture de vos documents depuis la page Documents pour pouvoir poser vos questions.
+              </span>
+            )}
             {status.reading > 0 && <ReadingProgress status={status} />}
           </div>
         )}

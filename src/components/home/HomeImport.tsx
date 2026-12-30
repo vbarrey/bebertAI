@@ -20,8 +20,16 @@ export function ReadingRefresh({ reading }: { reading: boolean }) {
 
   useEffect(() => {
     if (!reading) return;
-    const interval = setInterval(() => router.refresh(), REFRESH_MS);
-    return () => clearInterval(interval);
+    // Not while the tab is hidden; at once when it shows again.
+    const refresh = () => {
+      if (!document.hidden) router.refresh();
+    };
+    const interval = setInterval(refresh, REFRESH_MS);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", refresh);
+    };
   }, [reading, router]);
 
   return null;
