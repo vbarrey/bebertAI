@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 import {
   Brackets,
   FileDown,
@@ -101,6 +102,7 @@ export function PipelineSettings({ initialConfig, generationProviders, embedding
     }
 
     setParameters(result.parameters);
+    if ("warning" in result && result.warning) toast.warning(result.warning);
 
     // Nothing is indexed again on its own: the admin starts it from the indexing page.
     if (reindex) {

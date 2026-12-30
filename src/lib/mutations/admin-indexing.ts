@@ -6,8 +6,8 @@ import { revalidatePath } from "next/cache";
 import type { Prisma } from "@prisma/client";
 
 import { prisma } from "@/lib/prisma";
-import type { PipelineConfig } from "@/lib/pipeline/config";
 import { getPipelineConfig } from "@/lib/pipeline/runtime";
+import { dropStaleChunksCollections } from "@/lib/qdrant/collections";
 import { FAILED_DOCUMENTS_WHERE, STALE_DOCUMENTS_WHERE, reindexDocument } from "@/lib/queries/admin-indexing";
 import { enqueueIndexingJob } from "@/lib/queue/indexing";
 import { requireAdmin } from "@/lib/session";
@@ -29,6 +29,15 @@ export async function retryDocumentsIndexing(documentIds: string[]): Promise<Adm
 /** Indexes again every document whose vectors were deleted by a pipeline change. */
 export async function reindexStaleDocuments(): Promise<AdminIndexingResult> {
   await requireAdmin();
+
+  // Collections a pipeline change failed to delete: their old vectors would mix with the new ones.
+  try {
+    await dropStaleChunksCollections();
+  } catch (error) {
+    console.error("Admin reindexing: stale collections not deleted:", error);
+    return { queued: 0, error: "Les anciens vecteurs n'ont pas pu être supprimés (Qdrant injoignable) : réessayez." };
+  }
+
   return reindexEach(await documentIds(STALE_DOCUMENTS_WHERE));
 }
 
@@ -43,12 +52,14 @@ async function documentIds(where: Prisma.DocumentWhereInput) {
   return documents.map(({ id }) => id);
 }
 
-/** One after the other (SQLite transactions), the pipeline read once for the whole call. */
+/**
+ * One after the other (SQLite transactions). Each job reads the pipeline once its document is PENDING, like the other
+ * paths that enqueue: a pipeline change saved meanwhile either sees it PENDING and is refused, or is the one read.
+ */
 async function reindexEach(documentIds: string[]): Promise<AdminIndexingResult> {
-  let config: PipelineConfig;
-
+  // Read first to stop early on an unreadable pipeline.
   try {
-    config = await getPipelineConfig();
+    await getPipelineConfig();
   } catch (error) {
     console.error("Admin reindexing: pipeline unreadable:", error);
     return { queued: 0, error: "Impossible de lire la configuration du pipeline." };
@@ -58,7 +69,7 @@ async function reindexEach(documentIds: string[]): Promise<AdminIndexingResult> 
   let error: string | undefined;
 
   for (const documentId of documentIds) {
-    const result = await reindexDocument(documentId, (jobId) => enqueueIndexingJob(jobId, config));
+    const result = await reindexDocument(documentId, async (jobId) => enqueueIndexingJob(jobId, await getPipelineConfig()));
 
     if (!("error" in result)) queued++;
     else {

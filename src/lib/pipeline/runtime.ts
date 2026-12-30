@@ -40,9 +40,10 @@ export async function getPipelineConfig(): Promise<PipelineConfig> {
  * PENDING/PROCESSING or a bundle import is QUEUED/RUNNING; then every PROCESSED document is flagged NEEDREINDEX and
  * every user's collection deleted. Nothing is enqueued: the admin starts it from /admin/indexation.
  * A step on a provider gone since does not block saving the others: getPipelineProvider says so when it runs.
- * Returns the configuration saved.
+ * The check is safe because every path that enqueues writes PENDING first, then reads the configuration.
+ * Returns the configuration saved, with the number of collections Qdrant failed to delete.
  */
-export async function updatePipelineParameters(parameters: unknown): Promise<PipelineConfig> {
+export async function updatePipelineParameters(parameters: unknown): Promise<PipelineConfig & { collectionsLeft: number }> {
   const current = await getPipelineConfig();
 
   const validatedParameters = parseParameters(parameters);
@@ -79,26 +80,38 @@ export async function updatePipelineParameters(parameters: unknown): Promise<Pip
     if (reindex) await flagIndexedDocumentsForReindex(null, tx);
   });
 
-  if (reindex) await deleteStaleCollections();
+  const collectionsLeft = reindex ? await deleteStaleCollections() : 0;
 
-  return { ...current, parameters: validatedParameters };
+  return { ...current, parameters: validatedParameters, collectionsLeft };
 }
 
 /**
  * Every vector is stale, including leftovers of failed runs; the worker recreates each collection with the new
  * embedding dimension. Run once the documents are flagged: a collection that fails to go belongs to a user without
- * indexed document, so dropStaleChunksCollections deletes it at the next start. Users without documents have no
- * vector: Qdrant is not needed to choose the first embedding model.
+ * indexed document, so dropStaleChunksCollections deletes it before the admin's reindexing, or at the next start.
+ * Users without documents have no vector: Qdrant is not needed to choose the first embedding model.
+ * Returns the number of collections that failed to go.
  */
-async function deleteStaleCollections() {
+async function deleteStaleCollections(): Promise<number> {
   const owners = await prisma.document.findMany({ distinct: ["userId"], select: { userId: true } });
+  let failed = 0;
+
   for (const { userId } of owners) {
+    // Checked again just before: a document of the user indexed since (a slow Qdrant) has fresh vectors.
+    const live = await prisma.document.count({
+      where: { userId, indexingStatus: { in: [IndexingStatus.PROCESSED, IndexingStatus.PENDING, IndexingStatus.PROCESSING] } },
+    });
+    if (live > 0) continue;
+
     try {
       await deleteChunksCollection(userId);
     } catch (error) {
-      console.error(`Collection de l'utilisateur ${userId} non supprimée, elle le sera au prochain démarrage :`, error);
+      failed++;
+      console.error(`Collection de l'utilisateur ${userId} non supprimée :`, error);
     }
   }
+
+  return failed;
 }
 
 function parseParameters(parameters: unknown): PipelineParameters {
