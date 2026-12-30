@@ -1,9 +1,9 @@
 "use client";
 
 import { useState } from "react";
+import dynamic from "next/dynamic";
 import { AlertCircle, Check, ChevronDown, ChevronUp, CircleDashed, MinusCircle, TriangleAlert } from "lucide-react";
 
-import { Bebert } from "@/components/brand/Bebert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Progress } from "@/components/ui/progress";
@@ -15,6 +15,12 @@ import { importMood, type ConflictRule } from "@/lib/documents/import-queue";
 
 import { IndexingProgress } from "./DocumentStatusBadge";
 import { isFinished, isPending, type ImportItem, type ImportQueue } from "./useImportQueue";
+
+// Loaded with the panel, shown only during an import: not in the page's first load. The same room while it loads.
+const Bebert = dynamic(() => import("@/components/brand/Bebert").then((module) => module.Bebert), {
+  ssr: false,
+  loading: () => <div className="-my-1 size-12 shrink-0" />,
+});
 
 function stepLabel(item: ImportItem): string {
   switch (item.step) {

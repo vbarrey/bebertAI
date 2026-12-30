@@ -53,7 +53,7 @@ export function importMood(items: { step: ImportStep }[]): "reading" | "happy" |
   return items.some((item) => item.step === "error") ? "shrug" : "happy";
 }
 
-const sizeFormat =new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 1 });
+const sizeFormat = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 1 });
 
 export function formatSize(bytes: number): string {
   const units = ["o", "Ko", "Mo", "Go"];

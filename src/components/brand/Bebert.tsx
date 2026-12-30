@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { animate, motion, useInView, useMotionValue, useReducedMotion, useSpring, type TargetAndTransition, type Transition } from "motion/react";
+import { animate, motion, type AnimationPlaybackControls, useInView, useMotionValue, useReducedMotion, useSpring, type TargetAndTransition, type Transition } from "motion/react";
 
-import { bebertVariant, type BebertExpression } from "./variant";
+import { bebertVariant, nextBlink, type BebertExpression } from "./variant";
 
 // Ink is currentColor, the slit and the sheet the page background: light and dark themes without a prop.
 const SIGNAL = "#FFC93C";
@@ -80,30 +80,39 @@ export function Bebert({ expression = "idle", size = 64, animated = true, classN
   const gazeX = useSpring(0, { stiffness: 120, damping: 16 });
   const gazeY = useSpring(0, { stiffness: 120, damping: 16 });
   const blinks = expression !== "happy" && expression !== "shrug";
+  // Primitives only for the effect: an object literal from the caller would rerun it on every render.
+  const followsPointer = lookAt === "pointer";
   const lookX = typeof lookAt === "object" ? lookAt?.x : undefined;
   const lookY = typeof lookAt === "object" ? lookAt?.y : undefined;
 
   // Blinks at random, now and then twice. Effects only: the first render is the same on the server and the client.
   useEffect(() => {
-    if (!live || !blinks || variant === "tiny") return;
+    if (!live || !inView || !blinks || variant === "tiny") return;
 
+    // Cleaned up mid-blink, the loop must not arm another timer nobody clears.
+    let cancelled = false;
     let timer: ReturnType<typeof setTimeout>;
-    const once = () => animate(blink, [1, 0.1, 1], { duration: 0.18 });
+    let blinking: AnimationPlaybackControls | undefined;
+    const once = () => (blinking = animate(blink, [1, 0.1, 1], { duration: 0.18 }));
     const schedule = () => {
+      const { delay, double } = nextBlink();
+
       timer = setTimeout(async () => {
         await once();
-        if (Math.random() < 0.25) await once();
-        schedule();
-      }, random(2500, 6000));
+        if (double && !cancelled) await once();
+        if (!cancelled) schedule();
+      }, delay);
     };
 
     schedule();
 
     return () => {
+      cancelled = true;
       clearTimeout(timer);
+      blinking?.stop();
       blink.set(1);
     };
-  }, [live, blinks, variant, blink]);
+  }, [live, inView, blinks, variant, blink]);
 
   // Where the eyes look: the pointer, a point, or, idle, somewhere now and then.
   useEffect(() => {
@@ -127,7 +136,7 @@ export function Bebert({ expression = "idle", size = 64, animated = true, classN
       look((GAZE.x * dx * reach) / distance, (GAZE.y * dy * reach) / distance);
     };
 
-    if (lookAt === "pointer") {
+    if (followsPointer) {
       const onMove = (event: PointerEvent) => !document.hidden && toward(event.clientX, event.clientY);
       const reset = () => look(0, 0);
       const onVisibility = () => document.hidden && reset();
@@ -168,27 +177,28 @@ export function Bebert({ expression = "idle", size = 64, animated = true, classN
       clearTimeout(timer);
       look(0, 0);
     };
-  }, [live, inView, variant, lookAt, lookX, lookY, expression, gazeX, gazeY]);
+  }, [live, inView, variant, followsPointer, lookX, lookY, expression, gazeX, gazeY]);
 
   // The whole robot, never tilted: crouches, jumps and lands, happy; sinks a little, shrugging. From and back to rest.
   const body: TargetAndTransition = !live
     ? { y: 0, scaleY: 1, transition: STILL }
     : expression === "happy"
       ? {
-          y: [0, 3, -9, 1, 0],
-          scaleY: [1, 0.86, 1.06, 0.93, 1],
+          // null: from where it is, mid-move.
+          y: [null, 3, -9, 1, 0],
+          scaleY: [null, 0.86, 1.06, 0.93, 1],
           transition: { duration: 0.9, times: [0, 0.22, 0.5, 0.78, 1], ease: "easeOut", repeat: 1, repeatDelay: 0.4 },
         }
       : expression === "shrug"
-        ? { y: 0, scaleY: [1, 0.93, 1.02, 1], transition: { scaleY: { duration: 0.7 }, default: SPRING } }
+        ? { y: 0, scaleY: [null, 0.93, 1.02, 1], transition: { scaleY: { duration: 0.7 }, default: SPRING } }
         : { y: 0, scaleY: 1, transition: SPRING };
 
   const eyesLoop: TargetAndTransition = !live
     ? { x: 0, y: 0, transition: STILL }
     : expression === "reading"
-      ? { x: [0, -5, 1, 1, 0], y: 0, transition: { x: loop(2.4), default: SPRING } }
+      ? { x: [null, -5, 1, 1, 0], y: 0, transition: { x: loop(2.4), default: SPRING } }
       : expression === "thinking"
-        ? { x: [0, -2, 0], y: [0, 2, 0], transition: loop(3) }
+        ? { x: [null, -2, 0], y: [null, 2, 0], transition: loop(3) }
         : { x: 0, y: 0, transition: SPRING };
 
   const fade = live ? { duration: 0.25 } : STILL;
@@ -219,8 +229,8 @@ export function Bebert({ expression = "idle", size = 64, animated = true, classN
                   initial={{ rotate: 0, y: 0 }}
                   // The right arm waves from the shoulder; both pop up as the shoulders shrug.
                   animate={{
-                    rotate: live && index === 1 && expression === "waving" ? [0, -12, 8, 0] : 0,
-                    y: live && expression === "shrug" ? [0, -3, 0] : 0,
+                    rotate: live && index === 1 && expression === "waving" ? [null, -12, 8, 0] : 0,
+                    y: live && expression === "shrug" ? [null, -3, 0] : 0,
                     transition: {
                       rotate: live && expression === "waving" ? loop(1.4) : move,
                       y: live ? { duration: 0.6 } : STILL,
@@ -271,7 +281,7 @@ export function Bebert({ expression = "idle", size = 64, animated = true, classN
                     cy={cy}
                     r={r}
                     initial={{ opacity: 1 }}
-                    animate={{ opacity: live && expression === "thinking" ? [1, 0.25, 1] : 1 }}
+                    animate={{ opacity: live && expression === "thinking" ? [null, 0.25, 1] : 1 }}
                     transition={live ? loop(1.8, index * 0.3) : STILL}
                   />
                 ))}
@@ -293,39 +303,49 @@ export function Bebert({ expression = "idle", size = 64, animated = true, classN
               <path d="M50 92 V101 M66 92 V101" fill="none" stroke="currentColor" strokeWidth={5} strokeLinecap="round" />
               <rect x={43} y={100} width={12} height={6} rx={3} fill="currentColor" />
               <rect x={62} y={100} width={12} height={6} rx={3} fill="currentColor" />
+              <path d="M40 24 H72 A14 14 0 0 1 72 52 H36 V28 A4 4 0 0 1 40 24 Z" fill="none" stroke="currentColor" strokeWidth={6} strokeLinejoin="round" />
+              <path d="M39 58 H72 A17 17 0 0 1 72 92 H39 A6 6 0 0 1 33 86 V64 A6 6 0 0 1 39 58 Z" fill="currentColor" />
             </>
           ) : (
-            <path d="M50 92 V104 M66 92 V104" fill="none" stroke="currentColor" strokeWidth={6} strokeLinecap="round" />
+            // The favicon drawing of the mockup: head filled, thicker legs, no slit.
+            <>
+              <path d="M50 86 V100 M66 86 V100" fill="none" stroke="currentColor" strokeWidth={9} strokeLinecap="round" />
+              <path d="M40 22 H72 A15 15 0 0 1 72 52 H34 V28 A6 6 0 0 1 40 22 Z" fill="currentColor" />
+              <path d="M40 56 H72 A15 15 0 0 1 72 86 H40 A6 6 0 0 1 34 80 V62 A6 6 0 0 1 40 56 Z" fill="currentColor" />
+            </>
           )}
-          <path d="M40 24 H72 A14 14 0 0 1 72 52 H36 V28 A4 4 0 0 1 40 24 Z" fill="none" stroke="currentColor" strokeWidth={6} strokeLinejoin="round" />
-          <path d="M39 58 H72 A17 17 0 0 1 72 92 H39 A6 6 0 0 1 33 86 V64 A6 6 0 0 1 39 58 Z" fill="currentColor" />
 
-          <motion.g style={{ x: gazeX, y: gazeY }}>
-            <motion.g initial={{ x: 0, y: 0 }} animate={eyesLoop}>
-              <motion.g style={{ scaleY: blink }}>
-                {pose.eyes.map((eye, index) => (
-                  <motion.path
-                    key={index}
-                    initial={false}
-                    animate={{ d: eye.d, strokeWidth: eye.width }}
-                    transition={move}
-                    fill="none"
-                    stroke={SIGNAL}
-                    strokeLinecap="round"
-                  />
-                ))}
+          {/* Without arms, bigger eyes (r 7 for 5.5), keeping their expression. */}
+          <g transform={variant === "armless" ? "translate(61 37) scale(1.25) translate(-61 -38)" : undefined}>
+            <motion.g style={{ x: gazeX, y: gazeY }}>
+              <motion.g initial={{ x: 0, y: 0 }} animate={eyesLoop}>
+                <motion.g style={{ scaleY: blink }}>
+                  {pose.eyes.map((eye, index) => (
+                    <motion.path
+                      key={index}
+                      initial={false}
+                      animate={{ d: eye.d, strokeWidth: eye.width }}
+                      transition={move}
+                      fill="none"
+                      stroke={SIGNAL}
+                      strokeLinecap="round"
+                    />
+                  ))}
+                </motion.g>
               </motion.g>
             </motion.g>
-          </motion.g>
+          </g>
 
-          <motion.path
-            initial={false}
-            animate={{ d: pose.mouth.d, strokeWidth: pose.mouth.width }}
-            transition={move}
-            fill="none"
-            stroke={PAPER}
-            strokeLinecap="round"
-          />
+          {variant === "full" && (
+            <motion.path
+              initial={false}
+              animate={{ d: pose.mouth.d, strokeWidth: pose.mouth.width }}
+              transition={move}
+              fill="none"
+              stroke={PAPER}
+              strokeLinecap="round"
+            />
+          )}
         </motion.g>
       )}
     </svg>
