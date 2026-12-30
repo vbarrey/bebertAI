@@ -16,12 +16,12 @@ import {
 } from "@/components/ui/select";
 import { ProviderAvatar } from "@/components/settings/providers/provider-avatar";
 import { TruncatedText } from "@/components/ui/truncated-text";
-import { Provider } from "@/types/augmented-prisma";
+import type { ChatProviderOption } from "@/lib/queries/chat-models";
 
 type Props = {
   providerId: string;
   modelName: string;
-  providers: Provider[];
+  providers: ChatProviderOption[];
   disabled: boolean;
   // The conversation has started: its model can no longer change.
   locked: boolean;
@@ -40,7 +40,7 @@ export function AIModelSelector({
   onModelChange,
 }: Props) {
   const provider = providers.find((provider) => provider.id === providerId);
-  const model = provider?.models?.find((model) => model.name === modelName);
+  const model = provider?.models.find((model) => model.name === modelName);
   const label = model?.displayName || modelName || "Modèle";
 
   const summary = (
@@ -101,9 +101,9 @@ export function AIModelSelector({
               <SelectGroup>
                 <SelectLabel>{provider?.name}</SelectLabel>
 
-                {provider?.models?.map((model) => (
+                {provider?.models.map((model) => (
                   <SelectItem key={model.id} value={model.name}>
-                    {model.displayName ? model.displayName : model.name}
+                    <TruncatedText>{model.displayName || model.name}</TruncatedText>
                   </SelectItem>
                 ))}
               </SelectGroup>

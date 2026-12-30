@@ -11,7 +11,7 @@ import { chunksCollection } from "@/lib/qdrant/collections";
 import { getPipelineProvider } from "@/lib/pipeline/config";
 import { DEFAULT_SYSTEM_PROMPT } from "@/lib/pipeline/default";
 import type { PipelineParameters } from "@/lib/pipeline/parameters";
-import { getConversationModel } from "@/lib/queries/conversation";
+import { getConversationChatModel } from "@/lib/queries/chat-models";
 import { getSearchableDocumentIds } from "@/lib/rag/retrieval/document-scope";
 import { DocumentRetriever } from "@/lib/rag/retrieval/retriever";
 
@@ -31,8 +31,9 @@ export async function getConversationModels(
   conversationId: string,
   { generation, retrieval }: Pick<PipelineParameters, "generation" | "retrieval">,
 ): Promise<{ generationModel: PipelineModel; smallModel: PipelineModel }> {
-  // The conversation keeps the model it was started with; the pipeline model is only the default.
-  const conversationModel = (await getConversationModel(conversationId))?.model;
+  // The conversation keeps the model it was started with; the pipeline model is the default, and takes over once an
+  // admin disables the conversation's model or its provider.
+  const conversationModel = await getConversationChatModel(conversationId);
   const generationModel = conversationModel
     ? { providerId: conversationModel.providerId, modelName: conversationModel.name }
     : { providerId: generation.providerId, modelName: generation.modelName };

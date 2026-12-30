@@ -7,6 +7,7 @@ import { getPipelineProvider } from "@/lib/pipeline/config";
 import { getConversationModels } from "@/lib/ai/chat/engine";
 import { generateTitle, provisionalTitle } from "@/lib/ai/chat/title";
 import { requireUser } from "@/lib/session";
+import { isChatModel } from "@/lib/queries/chat-models";
 
 const MAX_TITLE_LENGTH = 100;
 
@@ -139,9 +140,7 @@ export async function generateConversationTitle(conversationId: string): Promise
  */
 export async function updateConversationModel(conversationId: string, modelId: string) {
     const user = await requireUser();
-    // The models offered by the chat selector: enabled, able to answer, on an enabled provider.
-    const chatModel = { id: modelId, enabled: true, capabilities: { some: { name: "GENERATION" as const } }, provider: { enabled: true } };
-    if (!(await prisma.aIModel.count({ where: chatModel }))) {
+    if (!(await isChatModel(modelId))) {
         throw new Error("Modèle introuvable.");
     }
 

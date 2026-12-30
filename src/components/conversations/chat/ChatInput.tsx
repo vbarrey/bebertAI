@@ -14,14 +14,14 @@ import {
 } from "@/components/ui/input-group";
 
 import { AIModelSelector } from "./AIModelSelector";
-import { Provider } from "@/types/augmented-prisma";
+import type { ChatProviderOption } from "@/lib/queries/chat-models";
 
 type Props = {
   conversationId: string;
   onSendMessage: (message: string) => void;
   onStop: () => void;
   isStreaming: boolean;
-  providersModels: Provider[];
+  providersModels: ChatProviderOption[];
   initialModel: { providerId: string; modelName: string };
   // The model can only be picked before the first message.
   modelLocked: boolean;
@@ -57,7 +57,7 @@ export function ChatInput({
   ) {
     const model = providersModels
       .find((provider) => provider.id === nextProviderId)
-      ?.models?.find((model) => model.name === nextModelName);
+      ?.models.find((model) => model.name === nextModelName);
 
     if (!model) return;
 
@@ -82,13 +82,13 @@ export function ChatInput({
 
     if (!provider) return;
 
-    const currentModelExists = provider.models?.some(
+    const currentModelExists = provider.models.some(
       (model) => model.name === modelName,
     );
 
     const nextModelName = currentModelExists
       ? modelName
-      : provider.models?.[0].name;
+      : provider.models[0]?.name;
 
     if (!nextModelName) return;
 

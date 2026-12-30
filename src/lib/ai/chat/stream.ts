@@ -11,6 +11,8 @@ type StreamConversationInput = {
     // Its owner: their pipeline and their collection.
     userId: string;
     message: string;
+    // Shown the detail of a setup error; a user is told to warn the admin.
+    admin: boolean;
 };
 
 /**
@@ -18,7 +20,7 @@ type StreamConversationInput = {
  * @param input 
  * @returns AsyncGenerator<ChatStreamEvent>
  */
-export async function* streamConversation({ conversationId, userId, message }: StreamConversationInput): AsyncGenerator<ChatStreamEvent> {
+export async function* streamConversation({ conversationId, userId, message, admin }: StreamConversationInput): AsyncGenerator<ChatStreamEvent> {
     // Create USER message
     await createMessage({
         conversationId: conversationId, 
@@ -64,7 +66,7 @@ export async function* streamConversation({ conversationId, userId, message }: S
         status = MessageStatus.FAILED;
         console.error(`Assistant response failed for conversation ${conversationId}:`, error);
         // Told in the stream: a thrown error would only cut the connection.
-        yield { type: "error", message: userErrorMessage(error) };
+        yield { type: "error", message: userErrorMessage(error, admin) };
     } finally {
         // Single write once the generation ends instead of one write per token
         await updateMessage({

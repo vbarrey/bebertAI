@@ -15,13 +15,13 @@ import { MessageList } from "./MessageList";
 
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Provider } from "@/types/augmented-prisma";
+import type { ChatProviderOption } from "@/lib/queries/chat-models";
 
 type ChatProps = {
   conversationId: string;
   title: string | null;
   messages: ChatMessage[];
-  providersModels: Provider[];
+  providersModels: ChatProviderOption[];
   initialModel: { providerId: string; modelName: string };
   // No document indexed: the answers have no source to rely on.
   hasIndexedDocuments: boolean;

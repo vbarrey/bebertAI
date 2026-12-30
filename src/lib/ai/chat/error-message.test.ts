@@ -40,4 +40,16 @@ describe("userErrorMessage", () => {
     assert.equal(userErrorMessage("boom"), "La génération de la réponse a échoué.");
     assert.equal(userErrorMessage(new Error("[PROVIDER ERROR] ")), "La génération de la réponse a échoué.");
   });
+
+  it("tells a user who is not an admin to warn the admin about a setup error, the admin keeps the details", () => {
+    for (const message of [
+      "Pipeline non configuré pour l'étape « génération » : provider \"...\" inconnu (modèle \"...\").",
+      "Le fournisseur « Ollama » (étape « génération ») est désactivé : un administrateur doit l'activer.",
+      "Le modèle « x » (étape « embedding ») n'est plus proposé par « Voyage ».",
+    ]) {
+      assert.equal(userErrorMessage(new Error(message), false), "L'assistant n'est pas encore prêt : prévenez votre administrateur.");
+      assert.equal(userErrorMessage(new Error(message)), message);
+    }
+    assert.equal(userErrorMessage(new Error("[PROVIDER ERROR] Réponse vide du modèle."), false), "Réponse vide du modèle.");
+  });
 });
