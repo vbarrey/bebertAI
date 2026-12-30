@@ -6,7 +6,7 @@ import type { ChatSource } from "@/lib/ai/types";
 import type { PipelineParameters } from "@/lib/pipeline/parameters";
 import { prisma } from "@/lib/prisma";
 import { joinChunks, type Excerpt } from "@/lib/rag/context";
-import { documentScopeWhere, getConversationScope } from "@/lib/rag/retrieval/document-scope";
+import { documentFilter, documentScopeWhere, getConversationScope } from "@/lib/rag/retrieval/document-scope";
 import { searchDocuments, type PipelineModel } from "@/lib/rag/retrieval/search";
 import { formatDocumentList, formatExcerpts } from "./prompt";
 
@@ -138,10 +138,9 @@ async function scopedWhere(context: AgentContext, filter: Partial<z.infer<typeof
 }
 
 async function rechercher(input: z.infer<typeof inputs.rechercher>, context: AgentContext, sources: SourceRegistry, search: SearchDocuments): Promise<string> {
-  const documents = await prisma.document.findMany({ where: await scopedWhere(context, input), select: { id: true } });
   const excerpts = await search({
     query: input.requete,
-    documentIds: documents.map((document) => document.id),
+    documents: await documentFilter(context.userId, await scopedWhere(context, input)),
     userId: context.userId,
     parameters: context.parameters,
     translationModel: context.translationModel,

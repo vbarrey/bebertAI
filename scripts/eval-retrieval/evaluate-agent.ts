@@ -22,7 +22,7 @@ import { getPipelineProvider } from "@/lib/pipeline/config";
 import { DEFAULT_SYSTEM_PROMPT } from "@/lib/pipeline/default";
 import type { PipelineParameters } from "@/lib/pipeline/parameters";
 import { buildRagContext, withRagContext, type Excerpt } from "@/lib/rag/context";
-import { getSearchableDocumentIds } from "@/lib/rag/retrieval/document-scope";
+import { getSearchableDocuments } from "@/lib/rag/retrieval/document-scope";
 import { searchDocuments } from "@/lib/rag/retrieval/search";
 
 import {
@@ -53,7 +53,7 @@ async function answer(mode: Mode, question: string, context: AgentContext): Prom
 
     const first = await searchDocuments({
         query: question,
-        documentIds: await getSearchableDocumentIds(context.conversationId),
+        documents: await getSearchableDocuments(context.conversationId),
         userId: context.userId,
         parameters,
     });

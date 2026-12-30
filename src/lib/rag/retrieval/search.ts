@@ -3,6 +3,7 @@ import type { PipelineParameters } from "@/lib/pipeline/parameters";
 import { chunksCollection } from "@/lib/qdrant/collections";
 import { buildExcerpts, type Excerpt } from "@/lib/rag/context";
 import { embeddingContextLength } from "@/lib/rag/embedding/embedder";
+import type { DocumentFilter } from "./document-scope";
 import { usesLexicalSearch } from "./hybrid-query";
 import { translateQuery, untranslatedQuery } from "./query-translator";
 import { DocumentRetriever } from "./retriever";
@@ -22,19 +23,19 @@ export function defaultTranslationModel({ retrieval, generation }: PipelineParam
  */
 export async function searchDocuments({
   query,
-  documentIds,
+  documents,
   userId,
   parameters,
   translationModel = defaultTranslationModel(parameters),
 }: {
   query: string;
-  // Already checked against the conversation scope; none: nothing is searched.
-  documentIds: string[];
+  // From the conversation scope (documentFilter), among the user's documents.
+  documents: DocumentFilter;
   userId: string;
   parameters: PipelineParameters;
   translationModel?: PipelineModel;
 }): Promise<Excerpt[]> {
-  if (documentIds.length === 0) return [];
+  if ("only" in documents && documents.only.length === 0) return [];
 
   const { chunking, embedding, retrieval } = parameters;
   const retriever = new DocumentRetriever(
@@ -64,7 +65,7 @@ export async function searchDocuments({
     retrieval: reranked ? { ...retrieval, topK: Math.max(rerank.candidates, retrieval.topK) } : retrieval,
     sparse: embedding.sparse,
     chunkSize: chunking.chunkSize,
-    documentIds,
+    documents,
     collection: chunksCollection(userId),
   });
 

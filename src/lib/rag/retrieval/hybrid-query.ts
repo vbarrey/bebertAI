@@ -2,6 +2,7 @@ import type { Schemas } from "@qdrant/js-client-rest";
 
 import { BM25_LANGUAGES, type PipelineParameters } from "@/lib/pipeline/parameters";
 import { bm25Document, sparseVectorName } from "@/lib/qdrant/bm25";
+import type { DocumentFilter } from "./document-scope";
 import type { QueryTranslations } from "./query-translator";
 
 type HybridQueryInput = {
@@ -15,8 +16,14 @@ type HybridQueryInput = {
     // Same as at indexing: the BM25 options of the query and of the chunks must match.
     chunkSize: number;
     // The documents searched, all of them when undefined.
-    documentIds?: string[];
+    documents?: DocumentFilter;
 };
+
+function documentsFilter(documents: DocumentFilter | undefined): Schemas["Filter"] | undefined {
+    if (!documents) return undefined;
+    if ("only" in documents) return { must: [{ key: "documentId", match: { any: documents.only } }] };
+    return documents.except.length > 0 ? { must_not: [{ key: "documentId", match: { any: documents.except } }] } : undefined;
+}
 
 /** Lexical search runs, and the query is translated, only when it can weigh in the fusion. */
 export function usesLexicalSearch(hybrid: PipelineParameters["retrieval"]["hybrid"]): boolean {
@@ -35,14 +42,13 @@ export function buildHybridQuery({
     retrieval,
     sparse,
     chunkSize,
-    documentIds,
+    documents,
 }: HybridQueryInput): Schemas["QueryRequest"] {
     const { topK, scoreThreshold, hybrid } = retrieval;
 
     // On every search, prefetches included: Qdrant does not pass the filter of a query down to its prefetches.
-    const filter: { filter?: Schemas["Filter"] } = documentIds
-        ? { filter: { must: [{ key: "documentId", match: { any: documentIds } }] } }
-        : {};
+    const documentFilter = documentsFilter(documents);
+    const filter: { filter?: Schemas["Filter"] } = documentFilter ? { filter: documentFilter } : {};
 
     if (!usesLexicalSearch(hybrid)) {
         return { query: vector, ...filter, limit: topK, score_threshold: scoreThreshold, with_payload: true };
