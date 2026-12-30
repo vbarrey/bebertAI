@@ -38,4 +38,12 @@ describe("session checks", () => {
     assert.ok(actions.length > 3);
     assert.deepEqual(actions.flatMap((file) => unchecked(file, ["requireUser", "requireAdmin"])), []);
   });
+
+  it("every admin action starts with requireAdmin", () => {
+    const ADMIN_ACTIONS = ["aiProvider", "aiModel", "pipeline", "users"].map((name) => `src/lib/mutations/${name}.ts`);
+    const actions = sources.filter((file) => ADMIN_ACTIONS.includes(file) || /^src\/lib\/mutations\/admin-[^/]+\.ts$/.test(file));
+
+    assert.ok(ADMIN_ACTIONS.every((file) => actions.includes(file)));
+    assert.deepEqual(actions.flatMap((file) => unchecked(file, ["requireAdmin"])), []);
+  });
 });

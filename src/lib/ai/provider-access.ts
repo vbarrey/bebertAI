@@ -5,22 +5,6 @@ import { type Prisma } from "@prisma/client";
 
 import { decryptToken, encryptToken } from "@/lib/encryption";
 
-type User = { id: string; role?: string | null };
-
-/** The providers a user can use: their own, with their API keys. */
-export function usableProviders(userId: string): Prisma.AIProviderWhereInput {
-  return { userId };
-}
-
-/** The providers a user can change: their own, the admin included. */
-export function manageableProviders(user: User): Prisma.AIProviderWhereInput {
-  return { userId: user.id };
-}
-
-export function isManageable(provider: { userId: string }, user: User) {
-  return provider.userId === user.id;
-}
-
 // Marks an encrypted API key: the keys stored before the encryption are encrypted at start-up.
 const ENCRYPTED = "enc:";
 

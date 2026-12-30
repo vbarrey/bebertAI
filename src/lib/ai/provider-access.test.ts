@@ -9,11 +9,10 @@ process.env.ENCRYPTION_KEY = randomBytes(32).toString("base64");
 let decryptApiKey: typeof import("./provider-access").decryptApiKey;
 let encryptApiKey: typeof import("./provider-access").encryptApiKey;
 let hasClearApiKey: typeof import("./provider-access").hasClearApiKey;
-let isManageable: typeof import("./provider-access").isManageable;
 
 describe("provider API keys", () => {
   before(async () => {
-    ({ decryptApiKey, encryptApiKey, hasClearApiKey, isManageable } = await import("./provider-access"));
+    ({ decryptApiKey, encryptApiKey, hasClearApiKey } = await import("./provider-access"));
   });
 
   it("stores the key encrypted and gives it back decrypted to the client", () => {
@@ -35,14 +34,5 @@ describe("provider API keys", () => {
 
   it("leaves a configuration without key as it is", () => {
     assert.deepEqual(decryptApiKey({ host: "http://ollama:11434" }), { host: "http://ollama:11434" });
-  });
-});
-
-describe("isManageable", () => {
-  it("a user manages their own providers only, the admin included", () => {
-    const alices = { userId: "alice" };
-    assert.equal(isManageable(alices, { id: "alice" }), true);
-    assert.equal(isManageable(alices, { id: "bob" }), false);
-    assert.equal(isManageable(alices, { id: "bob", role: "admin" }), false);
   });
 });

@@ -58,7 +58,7 @@ export async function* generateAssistantResponse({
   history,
 }: {
   conversationId: string;
-  // The owner of the conversation: their pipeline and their collection.
+  // The owner of the conversation: their collection.
   userId: string;
   message: string;
   // Conversation messages, the last one being the user message to answer.
@@ -66,7 +66,7 @@ export async function* generateAssistantResponse({
 }): AsyncGenerator<ChatStreamEvent> {
   yield { type: "step", step: "ANALYZING" };
 
-  const config = await getPipelineConfig(userId);
+  const config = await getPipelineConfig();
   const { chunking, embedding, retrieval, generation } = config.parameters;
 
   const { generationModel, smallModel: translationModel } = await getConversationModels(conversationId, config.parameters);

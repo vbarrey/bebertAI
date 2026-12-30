@@ -42,8 +42,8 @@ function memoryCache(): EmbeddingCache {
 
 async function main() {
     const parameters = PipelineParametersSchema.parse(
-        // The first admin's pipeline.
-        JSON.parse((await prisma.pipelineParameters.findFirstOrThrow({ where: { user: { role: "admin" } }, orderBy: { user: { createdAt: "asc" } } })).parameters),
+        // The instance's pipeline.
+        JSON.parse((await prisma.pipelineParameters.findUniqueOrThrow({ where: { id: 1 } })).parameters),
     );
 
     // OCR: every page under the native text threshold is rendered and recognized.

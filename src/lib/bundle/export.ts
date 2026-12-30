@@ -99,7 +99,7 @@ export async function runExportJob(jobId: string): Promise<void> {
         await rm(directory, { recursive: true, force: true });
         await mkdir(path.join(directory, "files"), { recursive: true });
 
-        const { parameters } = await getPipelineConfig(job.userId);
+        const { parameters } = await getPipelineConfig();
         const provider = await getPipelineProvider(parameters.embedding, "embedding");
 
         // Embedded first: a provider out of reach stops the export before the long part.

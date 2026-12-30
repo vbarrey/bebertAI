@@ -36,10 +36,14 @@ export async function setDocumentLanguage(documentId: string, language: string |
   });
 }
 
-// The user's vectors were deleted: their documents no longer answer the chat until they are reindexed.
-export function flagIndexedDocumentsForReindex(userId: string, db: Prisma.TransactionClient = prisma) {
+// The user's vectors were deleted (null: every user's): their documents no longer answer the chat until they are
+// reindexed.
+export function flagIndexedDocumentsForReindex(
+  userId: string | null,
+  db: Prisma.TransactionClient = prisma,
+): Prisma.PrismaPromise<Prisma.BatchPayload> {
   return db.document.updateMany({
-    where: { userId, indexingStatus: IndexingStatus.PROCESSED },
+    where: { userId: userId ?? undefined, indexingStatus: IndexingStatus.PROCESSED },
     data: { indexingStatus: IndexingStatus.NEEDREINDEX },
   });
 }

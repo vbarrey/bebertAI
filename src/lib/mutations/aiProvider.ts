@@ -14,8 +14,8 @@ import { DeepInfraProvider } from "@/lib/ai/deepinfra/provider";
 import { OllamaLocalProvider } from "@/lib/ai/ollama-local/provider";
 import { env } from "@/lib/env";
 import { createProviderClient, syncProviderModels } from "@/lib/ai/provider-factory";
-import { requireUser } from "@/lib/session";
-import { encryptApiKey, manageableProviders } from "@/lib/ai/provider-access";
+import { requireAdmin } from "@/lib/session";
+import { encryptApiKey } from "@/lib/ai/provider-access";
 import { removeProvider } from "@/lib/ai/provider-removal";
 import { userErrorMessage } from "@/lib/ai/chat/error-message";
 
@@ -45,7 +45,7 @@ export async function createApiKeyProvider(
   type: ApiKeyProviderType,
   input: CreateApiKeyProviderInput,
 ): Promise<{ error: string } | undefined> {
-  const user = await requireUser();
+  await requireAdmin();
   // A server action takes any value: only the provider types reached with an API key are created here.
   if (!API_KEY_PROVIDER_TYPES.includes(type)) {
     return { error: "Ce type de fournisseur ne peut pas être créé." };
@@ -89,7 +89,7 @@ export async function createApiKeyProvider(
   let provider;
   try {
     provider = await prisma.aIProvider.create({
-      data: { userId: user.id, type, source: local ? AIProviderSource.LOCAL : AIProviderSource.REMOTE, name, description, configuration: encryptApiKey(configuration) },
+      data: { type, source: local ? AIProviderSource.LOCAL : AIProviderSource.REMOTE, name, description, configuration: encryptApiKey(configuration) },
     });
   } catch (error) {
     // The database error repeats the data sent, the API key included: it stays in the server logs.
@@ -104,8 +104,6 @@ export async function createApiKeyProvider(
     return { error: `Fournisseur créé, mais ses modèles n'ont pas pu être synchronisés : ${errorMessage(error)}. Réessayez avec « Synchroniser ».` };
   } finally {
     revalidatePath("/settings", "layout");
-    // The welcome page lists the provider too, with its « Synchroniser » button when its models failed.
-    revalidatePath("/bienvenue");
   }
 }
 
@@ -117,8 +115,8 @@ function errorMessage(error: unknown): string {
  * Lists the models of the provider again, with whether they need usage credits.
  */
 export async function synchronizeProviderModels(providerId: string): Promise<{ error: string } | undefined> {
-  const user = await requireUser();
-  const provider = await prisma.aIProvider.findFirst({ where: { id: providerId, ...manageableProviders(user) } });
+  await requireAdmin();
+  const provider = await prisma.aIProvider.findUnique({ where: { id: providerId } });
   if (!provider) {
     return { error: "Fournisseur introuvable." };
   }
@@ -137,8 +135,8 @@ export async function synchronizeProviderModels(providerId: string): Promise<{ e
  * steps still set on it fail with a message saying so.
  */
 export async function setProviderEnabled(providerId: string, enabled: boolean): Promise<void> {
-  const user = await requireUser();
-  await prisma.aIProvider.updateMany({ where: { id: providerId, ...manageableProviders(user) }, data: { enabled } });
+  await requireAdmin();
+  await prisma.aIProvider.updateMany({ where: { id: providerId }, data: { enabled } });
   revalidatePath("/", "layout");
 }
 
@@ -150,20 +148,20 @@ const ProviderDetailsSchema = z.object({
 });
 
 /**
- * Renames a provider of the user, changes the comment that tells it apart, or replaces its API key once the
+ * Renames a provider, changes the comment that tells it apart, or replaces its API key once the
  * provider accepts the new one.
  */
 export async function updateProviderDetails(
   providerId: string,
   input: z.input<typeof ProviderDetailsSchema>,
 ): Promise<{ error: string } | undefined> {
-  const user = await requireUser();
+  await requireAdmin();
   const parsed = ProviderDetailsSchema.safeParse(input);
   if (!parsed.success) {
     return { error: parsed.error.issues.map((issue) => issue.message).join(" ") };
   }
 
-  const provider = await prisma.aIProvider.findFirst({ where: { id: providerId, ...manageableProviders(user) } });
+  const provider = await prisma.aIProvider.findUnique({ where: { id: providerId } });
   if (!provider) {
     return { error: "Fournisseur introuvable." };
   }
@@ -182,14 +180,14 @@ export async function updateProviderDetails(
   }
 
   await prisma.aIProvider.update({ where: { id: provider.id }, data: { ...details, configuration } });
-  // Its name shows in the settings, the welcome page, the setup warning and the chat model selector.
+  // Its name shows in the settings, the setup warning and the chat model selector.
   revalidatePath("/", "layout");
 }
 
-/** Deletes a provider of the user with its models; the pipeline steps on it are to be chosen again. */
+/** Deletes a provider with its models; the pipeline steps on it are to be chosen again. */
 export async function deleteProvider(providerId: string): Promise<{ error: string } | undefined> {
-  const user = await requireUser();
-  if (!(await removeProvider(user.id, providerId))) {
+  await requireAdmin();
+  if (!(await removeProvider(providerId))) {
     return { error: "Fournisseur introuvable." };
   }
   revalidatePath("/", "layout");

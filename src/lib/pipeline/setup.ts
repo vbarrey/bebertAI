@@ -2,7 +2,6 @@ import "server-only";
 
 import { cache } from "react";
 
-import { usableProviders } from "@/lib/ai/provider-access";
 import { prisma } from "@/lib/prisma";
 import { getPipelineProvider } from "./config";
 import { getPipelineConfig } from "./runtime";
@@ -20,10 +19,10 @@ async function stepProblem(step: { providerId: string; modelName: string }, name
 }
 
 /** Once per request: React `cache` memoizes during a render only, so outside one (the tests) each call reads fresh data. */
-export const getSetupStatus = cache(async (userId: string): Promise<SetupStatus> => {
+export const getSetupStatus = cache(async (): Promise<SetupStatus> => {
   const [providerCount, { parameters }] = await Promise.all([
-    prisma.aIProvider.count({ where: usableProviders(userId) }),
-    getPipelineConfig(userId),
+    prisma.aIProvider.count(),
+    getPipelineConfig(),
   ]);
 
   const [generation, embedding] = await Promise.all([

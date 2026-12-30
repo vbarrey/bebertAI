@@ -7,7 +7,6 @@ import { getPipelineProvider } from "@/lib/pipeline/config";
 import { getConversationModels } from "@/lib/ai/chat/engine";
 import { generateTitle, provisionalTitle } from "@/lib/ai/chat/title";
 import { requireUser } from "@/lib/session";
-import { usableProviders } from "@/lib/ai/provider-access";
 
 const MAX_TITLE_LENGTH = 100;
 
@@ -34,9 +33,9 @@ export async function createConversation(formData: FormData) {
     if (empty) redirect(`/conversations/${empty.id}`);
 
     // The pipeline generation model is the default model of a new conversation.
-    const { generation } = (await getPipelineConfig(user.id)).parameters;
+    const { generation } = (await getPipelineConfig()).parameters;
     const model = await prisma.aIModel.findFirst({
-        where: { providerId: generation.providerId, name: generation.modelName, provider: usableProviders(user.id) },
+        where: { providerId: generation.providerId, name: generation.modelName, enabled: true, provider: { enabled: true } },
         select: { id: true },
     });
 
@@ -111,7 +110,7 @@ export async function generateConversationTitle(conversationId: string): Promise
         return null;
     }
 
-    const { smallModel } = await getConversationModels(conversationId, (await getPipelineConfig(user.id)).parameters);
+    const { smallModel } = await getConversationModels(conversationId, (await getPipelineConfig()).parameters);
 
     let title: string | null;
     try {
@@ -140,7 +139,9 @@ export async function generateConversationTitle(conversationId: string): Promise
  */
 export async function updateConversationModel(conversationId: string, modelId: string) {
     const user = await requireUser();
-    if (!(await prisma.aIModel.count({ where: { id: modelId, provider: usableProviders(user.id) } }))) {
+    // The models offered by the chat selector: enabled, able to answer, on an enabled provider.
+    const chatModel = { id: modelId, enabled: true, capabilities: { some: { name: "GENERATION" as const } }, provider: { enabled: true } };
+    if (!(await prisma.aIModel.count({ where: chatModel }))) {
         throw new Error("Modèle introuvable.");
     }
 

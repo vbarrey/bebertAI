@@ -6,10 +6,9 @@ datasource db {
   provider = "sqlite"
 }
 
-// Each user's pipeline: their models, chunking, retrieval and generation settings.
+// The instance's pipeline, set by the admins: a single row.
 model PipelineParameters {
-  userId     String   @id
-  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id         Int      @id @default(1)
   parameters String
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -31,9 +30,6 @@ model User {
   banReason     String?
   banExpires    DateTime?
 
-  // Set once the user finished or postponed the welcome page (src/lib/onboarding.ts).
-  onboardedAt   DateTime?
-
   sessions      Session[]
   accounts      Account[]
   invitations   Invitation[]
@@ -42,8 +38,6 @@ model User {
   projects      Project[]
   conversations Conversation[]
   documents     Document[]
-  aiProviders   AIProvider[]
-  pipeline      PipelineParameters?
   googleDrive   GoogleDriveConnection?
   bundleJobs    BundleJob[]
 }
@@ -335,14 +329,11 @@ enum BundleJobKind {
 }
 
 model AIProvider {
+  // The instance's: added by an admin, with the instance's API key, offered to every user.
   id        String @id @default(cuid())
 
-  // The user who added it, with their API key.
-  userId    String
-  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
-
   name      String
-  // Written by the user to tell their providers apart (which account, which key).
+  // Written by the admin to tell the providers apart (which account, which key).
   description String?
   type      AIProviderType
   // Where the provider runs its models: its models are local or remote with it.
@@ -360,8 +351,6 @@ model AIProvider {
 
   defaultModelId String?
   defaultModel AIModel? @relation("DefaultModel", fields: [defaultModelId], references: [id])
-
-  @@index([userId])
 }
 
 model AIModel {

@@ -51,9 +51,9 @@ export async function writeJson(file: string, value: unknown): Promise<void> {
     await writeFile(file, JSON.stringify(value, null, 2));
 }
 
-/** The first admin's pipeline, saved in the settings page: the evaluation starts from what their chat uses. */
+/** The instance's pipeline, saved in the settings page: the evaluation starts from what the chat uses. */
 export async function loadPipelineParameters(): Promise<PipelineParameters> {
-    const stored = await prisma.pipelineParameters.findFirstOrThrow({ where: { userId: await evaluationUserId() } });
+    const stored = await prisma.pipelineParameters.findUniqueOrThrow({ where: { id: 1 } });
 
     return PipelineParametersSchema.parse(JSON.parse(stored.parameters));
 }
