@@ -16,9 +16,12 @@ execSync("npx prisma migrate deploy", { env: process.env, stdio: "ignore" });
 let prisma: typeof import("@/lib/prisma").prisma;
 let queries: typeof import("@/lib/queries/admin-indexing");
 
-async function seedDocument(userId: string, name: string, indexingStatus: IndexingStatus) {
+// The pipeline's chunking in these tests.
+const CURRENT = [{ signature: "current" }];
+
+async function seedDocument(userId: string, name: string, indexingStatus: IndexingStatus, chunkedWith: string | null = "current") {
   return prisma.document.create({
-    data: { userId, displayName: name, format: "TXT", checksum: name, sourceType: "LOCAL", indexingStatus },
+    data: { userId, displayName: name, format: "TXT", checksum: name, sourceType: "LOCAL", indexingStatus, chunkedWith },
   });
 }
 
@@ -34,6 +37,9 @@ describe("admin indexing overview: every user's documents and jobs", () => {
     await seedDocument(alice.id, "alice-stale.txt", "NEEDREINDEX");
     await seedDocument(alice.id, "alice-done.txt", "PROCESSED");
     const bobDone = await seedDocument(bob.id, "bob-done.txt", "PROCESSED");
+    // Indexed before the chunking changed, or before chunkedWith existed.
+    await seedDocument(bob.id, "bob-old-chunks.txt", "PROCESSED", "previous");
+    await seedDocument(bob.id, "bob-unknown-chunks.txt", "PROCESSED", null);
     await seedDocument(bob.id, "bob-cancelled.txt", "CANCELLED");
     await seedDocument(bob.id, "bob-stale.txt", "NEEDREINDEX");
 
@@ -51,13 +57,14 @@ describe("admin indexing overview: every user's documents and jobs", () => {
   });
 
   it("counts the documents of both users, every status present", async () => {
-    const { counts } = await queries.getIndexingOverview();
+    const { counts, stale } = await queries.getIndexingOverview(CURRENT);
 
-    assert.deepEqual(counts, { UNPLANNED: 0, PENDING: 0, PROCESSING: 0, PROCESSED: 2, FAILED: 1, CANCELLED: 1, NEEDREINDEX: 2 });
+    assert.deepEqual(counts, { UNPLANNED: 0, PENDING: 0, PROCESSING: 0, PROCESSED: 4, FAILED: 1, CANCELLED: 1, NEEDREINDEX: 2 });
+    assert.equal(stale, 4);
   });
 
   it("returns the jobs of both users with their owner, latest first", async () => {
-    const { jobs } = await queries.getIndexingOverview();
+    const { jobs } = await queries.getIndexingOverview(CURRENT);
 
     assert.deepEqual(
       jobs.map((job) => [job.user.email, job.document.displayName, job.status, job.errorMessage]),
@@ -71,12 +78,21 @@ describe("admin indexing overview: every user's documents and jobs", () => {
   });
 
   it("selects the documents to reindex and the failed ones, of every user", async () => {
-    const names = async (where: typeof queries.STALE_DOCUMENTS_WHERE) =>
+    const names = async (where: ReturnType<typeof queries.staleDocumentsWhere>) =>
       (await prisma.document.findMany({ where, select: { displayName: true }, orderBy: { displayName: "asc" } })).map(
         (document) => document.displayName,
       );
 
-    assert.deepEqual(await names(queries.STALE_DOCUMENTS_WHERE), ["alice-stale.txt", "bob-stale.txt"]);
+    assert.deepEqual(
+      await names(queries.staleDocumentsWhere(CURRENT)),
+      ["alice-stale.txt", "bob-old-chunks.txt", "bob-stale.txt", "bob-unknown-chunks.txt"],
+    );
+    // Another entry for some formats only (images and their vision model): its signature for those alone.
+    assert.deepEqual(
+      await names(queries.staleDocumentsWhere([{ signature: "images", where: { displayName: { startsWith: "alice" } } }])),
+      ["alice-done.txt", "alice-stale.txt", "bob-stale.txt"],
+    );
+
     assert.deepEqual(await names(queries.FAILED_DOCUMENTS_WHERE), ["alice-failed.txt", "bob-cancelled.txt"]);
   });
 

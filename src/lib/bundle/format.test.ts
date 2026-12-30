@@ -34,6 +34,8 @@ describe("bundle format", () => {
     it("reads the folder of a document, absent from older bundles", () => {
         assert.equal(DocumentLineSchema.parse({ ...document, sourcePath: "Archives/RH 8" }).sourcePath, "Archives/RH 8");
         assert.equal(DocumentLineSchema.parse(document).sourcePath, undefined);
+        assert.equal(DocumentLineSchema.parse({ ...document, stale: true }).stale, true);
+        assert.equal(DocumentLineSchema.parse(document).stale, undefined);
         assert.ok(!DocumentLineSchema.safeParse({ ...document, sourcePath: "x".repeat(501) }).success);
     });
 

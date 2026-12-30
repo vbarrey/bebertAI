@@ -5,6 +5,7 @@
 import { IndexingStatus, JobStatus, type Prisma } from "@prisma/client";
 
 import { prisma } from "@/lib/prisma";
+import { chunkingSignature, type PipelineParameters } from "@/lib/pipeline/parameters";
 
 export type AdminIndexingJob = {
   id: string;
@@ -17,9 +18,32 @@ export type AdminIndexingJob = {
   user: { id: string; name: string; email: string };
 };
 
-export type IndexingOverview = { counts: Record<IndexingStatus, number>; jobs: AdminIndexingJob[] };
+// stale: the documents staleDocumentsWhere selects, the "Réindexer" button's.
+export type IndexingOverview = { counts: Record<IndexingStatus, number>; stale: number; jobs: AdminIndexingJob[] };
 
-export const STALE_DOCUMENTS_WHERE: Prisma.DocumentWhereInput = { indexingStatus: IndexingStatus.NEEDREINDEX };
+// The signature of the chunks the pipeline makes now for the documents `where` selects (every document without it).
+export type CurrentChunking = { signature: string; where?: Prisma.DocumentWhereInput };
+
+/** The chunking the pipeline does now. A step that depends on the format (images) adds its own entry, with its where. */
+export function currentChunking(parameters: Pick<PipelineParameters, "extraction" | "chunking">): CurrentChunking[] {
+  return [{ signature: chunkingSignature(parameters) }];
+}
+
+/**
+ * The documents to reindex: those whose vectors a pipeline change deleted (NEEDREINDEX), and the indexed ones whose
+ * chunks were not made as the pipeline makes them now (new chunking code or parameters, chunkedWith unknown). Those stay
+ * PROCESSED and searchable until their reindexing replaces their vectors: usersWithOnlyStaleVectors never counts them.
+ */
+export function staleDocumentsWhere(current: CurrentChunking[]): Prisma.DocumentWhereInput {
+  return {
+    OR: [
+      { indexingStatus: IndexingStatus.NEEDREINDEX },
+      ...current.map(({ signature, where = {} }) => ({
+        AND: [where, { indexingStatus: IndexingStatus.PROCESSED, OR: [{ chunkedWith: null }, { chunkedWith: { not: signature } }] }],
+      })),
+    ],
+  };
+}
 export const FAILED_DOCUMENTS_WHERE: Prisma.DocumentWhereInput = {
   indexingStatus: { in: [IndexingStatus.FAILED, IndexingStatus.CANCELLED] },
 };
@@ -32,9 +56,10 @@ export function countIndexedDocuments(): Promise<number> {
 }
 
 /** The number of documents in each indexing status, and the latest indexing jobs with their document and owner. */
-export async function getIndexingOverview(): Promise<IndexingOverview> {
-  const [groups, jobs] = await Promise.all([
+export async function getIndexingOverview(current: CurrentChunking[]): Promise<IndexingOverview> {
+  const [groups, stale, jobs] = await Promise.all([
     prisma.document.groupBy({ by: ["indexingStatus"], _count: { _all: true } }),
+    prisma.document.count({ where: staleDocumentsWhere(current) }),
     prisma.indexingJob.findMany({
       orderBy: { createdAt: "desc" },
       take: JOB_LIMIT,
@@ -60,6 +85,7 @@ export async function getIndexingOverview(): Promise<IndexingOverview> {
 
   return {
     counts,
+    stale,
     jobs: jobs.map(({ document: { user, ...document }, ...job }) => ({ ...job, document, user })),
   };
 }

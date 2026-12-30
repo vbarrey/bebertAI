@@ -99,6 +99,8 @@ export const DocumentLineSchema = z.object({
     driveAccount: z.string().max(320).nullable(),
     // Its folder at its import (Document.sourcePath); absent from older bundles.
     sourcePath: z.string().max(500).nullish(),
+    // Its chunks were made otherwise than the manifest's chunking says; absent from older bundles: as the manifest.
+    stale: z.boolean().optional(),
     // Its original file in the bundle, files/<checksum>; null for a Drive document exported without its file.
     file: z.string().refine((path) => /^files\/[a-f0-9]{64}$/.test(path)).nullable(),
 }).refine(
