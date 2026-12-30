@@ -1,0 +1,116 @@
+.root {
+  flex-shrink: 0;
+  overflow: visible;
+}
+
+/* Origins and moves in the units of the viewBox (0 0 120 120). */
+.root * {
+  transform-box: view-box;
+}
+
+.pose {
+  opacity: 0;
+  transition: opacity 300ms ease;
+}
+
+.on {
+  opacity: 1;
+}
+
+/* Only transform and opacity; the fastest repeat is the eye blink, once every 4.5 s. */
+.animated .figure.idle {
+  transform-origin: 60px 106px;
+  animation: sway 5s ease-in-out infinite;
+}
+
+.animated .figure.happy {
+  animation: jump 600ms ease-out 2;
+}
+
+.animated .on .blink {
+  transform-origin: 61px 38px;
+  animation: blink 4.5s ease-in-out infinite;
+}
+
+.animated .on .wave {
+  transform-origin: 88px 66px;
+  animation: wave 1.4s ease-in-out infinite;
+}
+
+.animated .on .sparks {
+  animation: fade 1.4s ease-in-out infinite;
+}
+
+.animated .on .drift {
+  animation: drift 3s ease-in-out infinite;
+}
+
+.animated .on .bubbles > * {
+  animation: fade 1.8s ease-in-out infinite;
+}
+
+.animated .on .bubbles > :nth-child(2) {
+  animation-delay: 300ms;
+}
+
+.animated .on .bubbles > :nth-child(3) {
+  animation-delay: 600ms;
+}
+
+.animated .on .scan {
+  animation: scan 2.4s ease-in-out infinite;
+}
+
+.animated .on .shrug {
+  animation: shrug 900ms ease-out;
+}
+
+@keyframes sway {
+  0%, 100% { transform: rotate(-1.5deg); }
+  50% { transform: rotate(1.5deg); }
+}
+
+@keyframes jump {
+  0%, 100% { transform: translateY(0); }
+  40% { transform: translateY(-8px); }
+}
+
+@keyframes blink {
+  0%, 92%, 100% { transform: scaleY(1); }
+  95% { transform: scaleY(0.1); }
+}
+
+@keyframes wave {
+  0%, 100% { transform: rotate(8deg); }
+  50% { transform: rotate(-12deg); }
+}
+
+@keyframes fade {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.25; }
+}
+
+@keyframes drift {
+  0%, 100% { transform: translate(-2px, 2px); }
+  50% { transform: translate(0, 0); }
+}
+
+@keyframes scan {
+  0%, 100% { transform: translateX(-5px); }
+  70%, 85% { transform: translateX(1px); }
+}
+
+@keyframes shrug {
+  0% { transform: translateY(8px); }
+  50% { transform: translateY(-3px); }
+  100% { transform: translateY(0); }
+}
+
+/* The final pose, still. */
+@media (prefers-reduced-motion: reduce) {
+  .root,
+  .root * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
