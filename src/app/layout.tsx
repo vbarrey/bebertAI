@@ -8,7 +8,7 @@ import { Toaster } from "@/components/ui/sonner";
 const inter = Inter({subsets:['latin'],variable:'--font-sans'});
 // Headings and the logotype.
 const outfit = Outfit({ subsets: ["latin"], weight: ["600", "700"], variable: "--font-heading" });
-// Admin only (model names, identifiers): not preloaded on every page.
+// All code (chat code blocks, <pre>/<code>, font-mono): loaded only on pages that show some.
 const jetbrainsMono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-mono", preload: false });
 
 export const metadata: Metadata = {

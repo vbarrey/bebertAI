@@ -45,8 +45,8 @@
   --chart-4: oklch(0.371 0 0);
   --chart-5: oklch(0.269 0 0);
 
-  /* Buttons (radius-md) 12px, cards and dialogs (radius-xl) about 20px. */
-  --radius: 0.9375rem;
+  /* Buttons (radius-md) about 11px, cards and dialogs (radius-xl) about 20px. */
+  --radius: 0.875rem;
 
   --sidebar: #f4f2ee;
   --sidebar-foreground: #141414;
