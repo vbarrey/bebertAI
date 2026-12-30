@@ -101,6 +101,7 @@ describe("provider removal", () => {
       parameters.generation = { ...parameters.generation, providerId: gone.id, modelName: "m" };
       parameters.embedding = { ...parameters.embedding, providerId: kept.id, modelName: "m" };
       parameters.retrieval.hybrid.translation = { ...parameters.retrieval.hybrid.translation, providerId: gone.id, modelName: "m" };
+      parameters.retrieval.rerank = { ...parameters.retrieval.rerank, providerId: gone.id, modelName: "m" };
     });
 
     assert.equal(await removal.removeProvider(gone.id), true);
@@ -111,6 +112,7 @@ describe("provider removal", () => {
     const after = (await runtime.getPipelineConfig()).parameters;
     assert.deepEqual([after.generation.providerId, after.generation.modelName], ["...", "..."]);
     assert.deepEqual([after.embedding.providerId, after.embedding.modelName], [kept.id, "m"]);
+    assert.deepEqual(after.retrieval.rerank, { providerId: "", modelName: "", candidates: 20 });
     assert.deepEqual([after.retrieval.hybrid.translation.providerId, after.retrieval.hybrid.translation.modelName], ["", ""]);
   });
 

@@ -72,6 +72,13 @@ const RetrievalParametersSchema = z.object({
             modelName: z.string().default(""),
         }).prefault({}),
     }).prefault({}),
+    // "": no reranker. Not part of the index: changing it requires no reindexing.
+    rerank: z.object({
+        providerId: z.string().default(""),
+        modelName: z.string().default(""),
+        // Candidates fetched before the reranker keeps topK of them.
+        candidates: z.number().int().positive().default(20),
+    }).prefault({}),
 });
 
 const GenerationParametersSchema = z.object({
@@ -91,6 +98,11 @@ export const PipelineParametersSchema = z.object({
     embedding: EmbeddingParametersSchema,
     retrieval: RetrievalParametersSchema,
     generation: GenerationParametersSchema,
+    // The model may call read-only tools (search, list, read) when it can: off by default.
+    agent: z.object({
+        enabled: z.boolean().default(false),
+        maxToolRounds: z.number().int().min(1).max(4).default(4),
+    }).prefault({}),
 });
 
 export type PipelineParameters = z.infer<typeof PipelineParametersSchema>;

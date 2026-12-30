@@ -4,16 +4,19 @@ import { Capability } from "@prisma/client";
 import { AIModelInfo, ChatChunk, Embedding, EmbedRequest } from "../types";
 import { AIProviderClient } from "../provider";
 import { ProviderError } from "../errors";
+import { RerankingClient, RerankRequest, RerankResult } from "../tools";
 
 import { VoyageConfiguration, parseVoyageConfig } from "./config";
 
 const VOYAGE_HOST = "https://api.voyageai.com";
 
-// Voyage has no API listing its models: its general purpose text models, paid once their 200M free tokens are used.
+// Voyage has no API listing its models: its general purpose text models and rerankers, paid once their free tokens are used.
 const VOYAGE_MODELS: AIModelInfo[] = [
   { name: "voyage-4-large", displayName: "Voyage 4 Large", family: "voyage-4", capabilities: [Capability.EMBEDDING], requiresCredits: true },
   { name: "voyage-4", displayName: "Voyage 4", family: "voyage-4", capabilities: [Capability.EMBEDDING], requiresCredits: true },
   { name: "voyage-4-lite", displayName: "Voyage 4 Lite", family: "voyage-4", capabilities: [Capability.EMBEDDING], requiresCredits: true },
+  { name: "rerank-2.5", displayName: "Rerank 2.5", family: "rerank-2.5", capabilities: [Capability.RERANKING], requiresCredits: true },
+  { name: "rerank-2.5-lite", displayName: "Rerank 2.5 Lite", family: "rerank-2.5", capabilities: [Capability.RERANKING], requiresCredits: true },
 ];
 
 // Voyage advises an exponential backoff on 429: 1, 2, 4... 32 s, for the low limits of an account without payment method.
@@ -30,7 +33,12 @@ type VoyageEmbedResponse = {
   data: { embedding: number[]; index: number }[];
 };
 
-export class VoyageProvider implements AIProviderClient {
+// Sorted best first.
+type VoyageRerankResponse = {
+  data: { index: number; relevance_score: number }[];
+};
+
+export class VoyageProvider implements AIProviderClient, RerankingClient {
   id: string;
   name: string;
   private config: VoyageConfiguration;
@@ -59,6 +67,17 @@ export class VoyageProvider implements AIProviderClient {
     });
 
     return response.data.sort((a, b) => a.index - b.index).map((item) => item.embedding);
+  }
+
+  async rerank(input: RerankRequest): Promise<RerankResult> {
+    const response: VoyageRerankResponse = await this.request("/v1/rerank", {
+      model: input.model,
+      query: input.query,
+      documents: input.documents,
+      top_k: input.topN ?? null,
+    });
+
+    return response.data.map((item) => ({ index: item.index, score: item.relevance_score }));
   }
 
   // No free endpoint needs the key: a two-letter embedding, a few of the free tokens.
