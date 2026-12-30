@@ -111,7 +111,7 @@ export async function* generateAssistantResponse({
     try {
       for await (const event of runAgentLoop({
         client: toolCalling,
-        request: { ...settings, messages: agentMessages({ systemPrompt, history: messages, ragContext }) },
+        request: { ...settings, messages: agentMessages({ systemPrompt, history: messages, ragContext: buildRagContext(firstPass, { agent: true }) }) },
         context: { conversationId, userId, parameters, translationModel },
         sources,
         maxToolRounds: agent.maxToolRounds,

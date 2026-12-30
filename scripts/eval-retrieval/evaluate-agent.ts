@@ -88,7 +88,7 @@ async function answer(mode: Mode, question: string, context: AgentContext): Prom
 
         const loop = runAgentLoop({
             client,
-            request: { ...settings, messages: agentMessages({ systemPrompt, history: [{ role: "user", content: question }], ragContext }) },
+            request: { ...settings, messages: agentMessages({ systemPrompt, history: [{ role: "user", content: question }], ragContext: buildRagContext(firstPass, { agent: true }) }) },
             context,
             sources,
             maxToolRounds: parameters.agent.maxToolRounds,
