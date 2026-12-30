@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ChevronRight, Files, FolderOpen, FolderPlus, LogOut, Settings, SquarePen } from "lucide-react";
+import { ChevronRight, Files, FolderOpen, FolderPlus, LogOut, Settings, Shield, SquarePen } from "lucide-react";
 
 import { createConversation } from "@/lib/mutations/conversation";
 import { createProject } from "@/lib/mutations/projects";
@@ -18,7 +18,7 @@ import { cn } from "@/lib/utils";
 import { useSignOut } from "./useSignOut";
 import { useThemeChoice } from "./useThemeChoice";
 
-export type SidebarUser = { name: string; email: string };
+export type SidebarUser = { name: string; email: string; role?: string | null };
 
 type SidebarNavProps = {
   tree: SidebarTree;
@@ -160,6 +160,13 @@ export function SidebarNav({ tree, user, onNavigate }: SidebarNavProps) {
           <Files className="size-4 shrink-0" />
           Documents
         </Link>
+
+        {user.role === "admin" && (
+          <Link href="/admin" onClick={onNavigate} className={cn(rowClassName(pathname.startsWith("/admin")), "gap-2 px-2 py-1.5 text-sm")}>
+            <Shield className="size-4 shrink-0" />
+            Administration
+          </Link>
+        )}
 
         <Link href="/settings" onClick={onNavigate} className={cn(rowClassName(pathname.startsWith("/settings")), "gap-2 px-2 py-1.5 text-sm")}>
           <Settings className="size-4 shrink-0" />
