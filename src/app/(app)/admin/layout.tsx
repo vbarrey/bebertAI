@@ -29,7 +29,7 @@ export default async function AdminLayout({
         </ResizablePanel>
         <ResizableHandle withHandle={true} className="hidden md:flex" />
 
-        {/* Relative: the hidden native inputs of the Radix fields (absolute) stay inside its scroll. */}
+        {/* Relative: the hidden native inputs of the Radix fields (absolute) of the admin forms stay inside its scroll. */}
         <ResizablePanel className="relative flex-1">{children}</ResizablePanel>
       </ResizablePanelGroup>
     </div>

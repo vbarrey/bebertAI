@@ -76,7 +76,6 @@ export function IndexingAdmin({ overview: { counts, jobs } }: { overview: Indexi
 
       if (queued > 0) toast.success(`${queued} document(s) mis en file d'indexation.`);
       if (error) toast.error(error);
-      router.refresh();
     });
   }
 
@@ -172,8 +171,7 @@ export function IndexingAdmin({ overview: { counts, jobs } }: { overview: Indexi
                       )}
                     </TableCell>
                     <TableCell>
-                      {(job.status === "FAILED" || job.status === "CANCELLED") &&
-                        job.document.indexingStatus !== "PENDING" && job.document.indexingStatus !== "PROCESSING" && (
+                      {(job.document.indexingStatus === "FAILED" || job.document.indexingStatus === "CANCELLED") && (
                         <Button
                           variant="ghost"
                           size="icon"

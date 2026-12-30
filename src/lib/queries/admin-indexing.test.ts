@@ -79,15 +79,48 @@ describe("admin indexing overview: every user's documents and jobs", () => {
     assert.deepEqual(await names(queries.STALE_DOCUMENTS_WHERE), ["alice-stale.txt", "bob-stale.txt"]);
     assert.deepEqual(await names(queries.FAILED_DOCUMENTS_WHERE), ["alice-failed.txt", "bob-cancelled.txt"]);
   });
+
+  // Run last: they add documents and jobs.
+  it("reindexes another user's document: PENDING with a QUEUED job, refused while being indexed", async () => {
+    const document = await seedDocument("bob", "bob-retry.txt", "FAILED");
+    const queuedIds: string[] = [];
+
+    const result = await queries.reindexDocument(document.id, async (jobId) => queuedIds.push(jobId));
+
+    assert.ok("indexingJobId" in result);
+    assert.deepEqual(queuedIds, [result.indexingJobId]);
+    assert.equal((await prisma.document.findUniqueOrThrow({ where: { id: document.id } })).indexingStatus, "PENDING");
+    assert.equal((await prisma.indexingJob.findUniqueOrThrow({ where: { id: result.indexingJobId } })).status, "QUEUED");
+
+    assert.deepEqual(await queries.reindexDocument(document.id, async () => assert.fail("queued twice")), {
+      error: "Le document est déjà en cours d'indexation.",
+    });
+  });
+
+  it("queue out of reach: the document gets its status back and the job fails", async () => {
+    const document = await seedDocument("alice", "alice-redis-down.txt", "NEEDREINDEX");
+
+    const result = await queries.reindexDocument(document.id, async () => {
+      throw new Error("Redis down");
+    });
+
+    assert.equal("unreachable" in result && result.unreachable, true);
+    assert.equal((await prisma.document.findUniqueOrThrow({ where: { id: document.id } })).indexingStatus, "NEEDREINDEX");
+    const jobs = await prisma.indexingJob.findMany({ where: { documentId: document.id } });
+    assert.deepEqual(jobs.map((job) => [job.status, job.errorMessage]), [["FAILED", "Mise en file d'indexation impossible."]]);
+    assert.ok(jobs[0].finishedAt);
+  });
 });
 
 // The overview crosses the per-user isolation: only the admins reach it, every page and action checks it itself.
 describe("admin indexing: admins only", () => {
-  it("every /admin page and layout awaits requireAdmin", () => {
+  it("every /admin page and layout starts with requireAdmin", () => {
     const files = readdirSync("src/app/(app)/admin", { recursive: true, encoding: "utf8" }).filter((file) => file.endsWith(".tsx"));
+    // The first statement of the default export's body, nothing awaited before it (the props type may hold braces).
+    const startsWithCheck = /export default async function(?:(?!await)[\s\S])*?\)\s*\{\r?\n\s*await requireAdmin\(\);/;
 
     assert.ok(files.length >= 3);
-    assert.deepEqual(files.filter((file) => !readFileSync(path.join("src/app/(app)/admin", file), "utf8").includes("await requireAdmin()")), []);
+    assert.deepEqual(files.filter((file) => !startsWithCheck.test(readFileSync(path.join("src/app/(app)/admin", file), "utf8"))), []);
   });
 
   it("every admin indexing action starts with requireAdmin", () => {
