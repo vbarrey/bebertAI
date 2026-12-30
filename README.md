@@ -181,7 +181,7 @@ Lancer les tests :
 bun run test
 ```
 
-Les tests utilisant le vrai moteur OCR sont ignorés si `tesseract` ou `pdftoppm` est absent. Les tests de la base créent chacun une base PostgreSQL temporaire (`bebert_test_…`), supprimée à la fin, sur le serveur de `TEST_DATABASE_URL` (par défaut `postgresql://bebert:bebert@localhost:5432/bebertai`, le conteneur ci-dessus) : son utilisateur doit pouvoir créer des bases.
+Les tests utilisant le vrai moteur OCR sont ignorés si `tesseract` ou `pdftoppm` est absent. Les tests de la base créent chacun une base PostgreSQL temporaire (`bebert_test_…`), supprimée à la fin, sur le serveur de `TEST_DATABASE_URL`, lu dans `.env` ou l’environnement et obligatoire (par exemple `postgresql://bebert:bebert@localhost:5432/bebertai`, le conteneur ci-dessus) : son utilisateur doit pouvoir créer des bases.
 
 ## Docker
 

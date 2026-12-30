@@ -2,8 +2,11 @@ import { execSync } from "node:child_process";
 
 import { Client } from "pg";
 
-// A PostgreSQL server the tests create their databases on (README: "Tests").
-const SERVER_URL = process.env.TEST_DATABASE_URL ?? "postgresql://bebert:bebert@localhost:5432/bebertai";
+// A PostgreSQL server the tests create their databases on (README: "Tests"). No default: a guessed server could be
+// someone else's.
+const SERVER_URL: string = process.env.TEST_DATABASE_URL || (() => {
+  throw new Error("TEST_DATABASE_URL manque : le serveur PostgreSQL des tests (README, « Tests »).");
+})();
 
 /**
  * A database of the test file's own on the test server, created by the migrations, its URL in DATABASE_URL: call it
