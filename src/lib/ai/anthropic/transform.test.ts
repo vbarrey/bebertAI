@@ -76,12 +76,8 @@ describe("Anthropic tool calling", () => {
         assert.deepEqual(toAppModel(model).capabilities, ["GENERATION", "TOOLS"]);
     });
 
-    it("streams the text, gathers the tool_use blocks in one tool_calls and sends the turn back as written", async () => {
-        const content = [
-            { type: "thinking", thinking: "", signature: "sig" },
-            { type: "text", text: "Je cherche.", citations: null },
-            { type: "tool_use", id: "toolu_1", name: "rechercher", input: { requete: "contrat" } },
-        ];
+    // A provider whose Claude streams the given text then ends with the given message.
+    function fakeProvider(final: object, text = "") {
         const requests: Anthropic.MessageStreamParams[] = [];
         const provider = new AnthropicProvider("id", "Anthropic", { apiKey: "k" });
         provider.client = {
@@ -90,35 +86,61 @@ describe("Anthropic tool calling", () => {
                     requests.push(request);
                     return {
                         async *[Symbol.asyncIterator]() {
-                            yield { type: "content_block_delta", index: 1, delta: { type: "text_delta", text: "Je cherche." } };
+                            if (text) yield { type: "content_block_delta", index: 1, delta: { type: "text_delta", text } };
                         },
-                        finalMessage: async () => ({ stop_reason: "tool_use", content }),
+                        finalMessage: async () => final,
                     };
                 },
             },
         } as unknown as Anthropic;
+        return { provider, requests };
+    }
 
-        const events = [];
+    async function events(provider: AnthropicProvider) {
+        const all = [];
         for await (const event of provider.chatWithTools({ modelName: "m", tools, messages: [{ role: "user", content: "Q" }] })) {
-            events.push(event);
+            all.push(event);
         }
+        return all;
+    }
 
-        assert.deepEqual(events, [
+    it("streams the text, gathers the tool_use blocks in one tool_calls and sends the turn back as written", async () => {
+        const content = [
+            { type: "thinking", thinking: "", signature: "sig" },
+            { type: "text", text: "Je cherche.", citations: null },
+            { type: "tool_use", id: "toolu_1", name: "rechercher", input: { requete: "contrat" } },
+        ];
+        const { provider, requests } = fakeProvider({ stop_reason: "tool_use", content }, "Je cherche.");
+
+        assert.deepEqual(await events(provider), [
             { type: "text", text: "Je cherche." },
-            { type: "tool_calls", calls: [call] },
+            { type: "tool_calls", calls: [call], providerData: content },
             { type: "done", stopReason: "tool_calls" },
         ]);
 
-        // The thinking block goes back unchanged with the next round.
+        // The thinking block goes back unchanged with the next round, through providerData.
         await provider.chatWithTools({
             modelName: "m",
             tools,
             messages: [
                 { role: "user", content: "Q" },
-                { role: "assistant", content: "Je cherche.", toolCalls: [call] },
+                { role: "assistant", content: "Je cherche.", toolCalls: [call], providerData: content },
                 { role: "tool", results: [{ callId: "toolu_1", content: "trouvé" }] },
             ],
         }).next();
         assert.deepEqual(requests[1].messages[1], { role: "assistant", content });
+    });
+
+    it("ends on max_tokens without the truncated calls", async () => {
+        const content = [{ type: "tool_use", id: "toolu_1", name: "rechercher", input: {} }];
+        const { provider } = fakeProvider({ stop_reason: "max_tokens", content });
+
+        assert.deepEqual(await events(provider), [{ type: "done", stopReason: "max_tokens" }]);
+    });
+
+    it("explains a refusal", async () => {
+        const { provider } = fakeProvider({ stop_reason: "refusal", stop_details: { explanation: "cyber" }, content: [] });
+
+        await assert.rejects(events(provider), /Le modèle a refusé de répondre : cyber/);
     });
 });

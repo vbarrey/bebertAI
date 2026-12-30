@@ -36,10 +36,17 @@ export class OllamaCloudProvider implements AIProviderClient, ToolCallingClient 
 
   async *chatWithTools(input: ToolChatRequest): AsyncGenerator<ToolChatEvent> {
     const calls: ToolCall[] = [];
+    let hasText = false;
+    // Thinking models (gpt-oss) get their thinking back with the tool results.
+    let thinking = "";
     let doneReason: string | undefined;
     try {
       for await (const chunk of this.client.chatStream(toOllamaToolRequest(input))) {
-        if (chunk.message.content) yield { type: "text", text: chunk.message.content };
+        if (chunk.message.content) {
+          hasText = true;
+          yield { type: "text", text: chunk.message.content };
+        }
+        thinking += chunk.message.thinking ?? "";
         calls.push(...(chunk.message.tool_calls ?? []).map(toToolCall));
         if (chunk.done) doneReason = chunk.done_reason;
       }
@@ -52,10 +59,14 @@ export class OllamaCloudProvider implements AIProviderClient, ToolCallingClient 
     }
 
     if (calls.length) {
-      yield { type: "tool_calls", calls };
+      yield { type: "tool_calls", calls, ...(thinking ? { providerData: thinking } : {}) };
       yield { type: "done", stopReason: "tool_calls" };
+    } else if (doneReason === "length") {
+      yield { type: "done", stopReason: "max_tokens" };
+    } else if (!hasText) {
+      throw new OllamaError(`Réponse vide du modèle (done_reason: ${doneReason}).`);
     } else {
-      yield { type: "done", stopReason: doneReason === "length" ? "max_tokens" : "end" };
+      yield { type: "done", stopReason: "end" };
     }
   }
 

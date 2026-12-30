@@ -118,6 +118,32 @@ describe("OllamaCloudProvider tool calling", () => {
         ]);
     });
 
+    it("gives the thinking with the calls and sends it back with the next round", async () => {
+        const chunk = (message: object, done = false) =>
+            JSON.stringify({ model: "m", created_at: "", message: { role: "assistant", content: "", ...message }, done, done_reason: done ? "stop" : undefined }) + "\n";
+        fakeFetch([
+            chunk({ thinking: "Il faut " }),
+            chunk({ thinking: "chercher.", tool_calls: [{ id: "c1", function: { name: "rechercher", arguments: {} } }] }),
+            chunk({}, true),
+        ]);
+
+        const result = await events({ modelName: "m", tools, messages: [{ role: "user", content: "Q" }] });
+        const toolCalls = result[0]!;
+        assert.equal(toolCalls.type === "tool_calls" && toolCalls.providerData, "Il faut chercher.");
+
+        const request = toOllamaToolRequest({
+            modelName: "m",
+            tools,
+            messages: [{ role: "assistant", content: "", toolCalls: [{ id: "c1", name: "rechercher", input: {} }], providerData: "Il faut chercher." }],
+        });
+        assert.equal(request.messages[0]!.thinking, "Il faut chercher.");
+    });
+
+    it("explains an empty answer, without text nor call", async () => {
+        fakeFetch([line("", true)]);
+        await assert.rejects(events({ modelName: "m", tools, messages: [{ role: "user", content: "Q" }] }), /Réponse vide du modèle/);
+    });
+
     it("throws ToolsUnsupportedError when the model does not support tools", async () => {
         fakeFetch(['{"error":"registry.ollama.ai/library/gemma3:4b does not support tools"}'], 400);
         await assert.rejects(events({ modelName: "gemma3:4b", tools, messages: [{ role: "user", content: "Q" }] }), ToolsUnsupportedError);

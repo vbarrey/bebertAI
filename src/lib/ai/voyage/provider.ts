@@ -21,6 +21,7 @@ const VOYAGE_MODELS: AIModelInfo[] = [
 
 // Voyage advises an exponential backoff on 429: 1, 2, 4... 32 s, for the low limits of an account without payment method.
 const RATE_LIMIT_RETRIES = 6;
+const RERANK_TIMEOUT_MS = 5_000;
 
 export class VoyageError extends ProviderError {
   constructor(message: string, options?: ErrorOptions) {
@@ -75,7 +76,8 @@ export class VoyageProvider implements AIProviderClient, RerankingClient {
       query: input.query,
       documents: input.documents,
       top_k: input.topN ?? null,
-    });
+    // Runs before each chat answer: no waiting, the caller keeps the original order on failure.
+    }, { retries: 0, signal: AbortSignal.timeout(RERANK_TIMEOUT_MS) });
 
     return response.data.map((item) => ({ index: item.index, score: item.relevance_score }));
   }
@@ -89,12 +91,17 @@ export class VoyageProvider implements AIProviderClient, RerankingClient {
     this.config = parseVoyageConfig(config);
   }
 
-  private async request<T>(path: string, body: unknown): Promise<T> {
+  private async request<T>(
+    path: string,
+    body: unknown,
+    { retries = RATE_LIMIT_RETRIES, signal }: { retries?: number; signal?: AbortSignal } = {},
+  ): Promise<T> {
     for (let attempt = 0; ; attempt++) {
       let res: Response;
       try {
         res = await fetch(`${VOYAGE_HOST}${path}`, {
           method: "POST",
+          signal,
           headers: {
             "Content-Type": "application/json",
             Authorization: `Bearer ${this.config.apiKey}`,
@@ -105,7 +112,7 @@ export class VoyageProvider implements AIProviderClient, RerankingClient {
         throw new VoyageError("Impossible de joindre l'API Voyage.", { cause: error });
       }
 
-      if (res.status === 429 && attempt < RATE_LIMIT_RETRIES) {
+      if (res.status === 429 && attempt < retries) {
         await new Promise((resolve) => setTimeout(resolve, 1000 * 2 ** attempt));
         continue;
       }

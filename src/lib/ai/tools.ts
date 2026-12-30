@@ -13,7 +13,13 @@ export type ToolResult = { callId: string; content: string; isError?: boolean };
 
 export type ToolMessage =
   | { role: "system" | "user"; content: string }
-  | { role: "assistant"; content: string; toolCalls?: ToolCall[] }
+  | {
+      role: "assistant";
+      content: string;
+      toolCalls?: ToolCall[];
+      /** Opaque data the provider produced with the calls (thinking...): send it back intact with the next round. */
+      providerData?: unknown;
+    }
   | { role: "tool"; results: ToolResult[] };
 
 export type ToolChatRequest = Omit<ChatRequestInput, "messages" | "format"> & {
@@ -26,8 +32,9 @@ export type ToolChatRequest = Omit<ChatRequestInput, "messages" | "format"> & {
 export type ToolChatEvent =
   // Answer text, streamed as it comes.
   | { type: "text"; text: string }
-  // The complete calls of the turn, sent once when the turn ends with calls.
-  | { type: "tool_calls"; calls: ToolCall[] }
+  // The complete calls of the turn, sent once when the turn ends with calls. `providerData` is opaque, produced and
+  // read back as is by the provider: put it intact on the assistant message of these calls in the next round.
+  | { type: "tool_calls"; calls: ToolCall[]; providerData?: unknown }
   | { type: "done"; stopReason: "end" | "tool_calls" | "max_tokens" };
 
 export interface ToolCallingClient {

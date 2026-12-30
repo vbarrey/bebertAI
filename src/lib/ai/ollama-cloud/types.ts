@@ -28,6 +28,8 @@ export interface OllamaChatRequest {
     role: string;
     content: string;
     tool_calls?: OllamaToolCall[];
+    // The thinking of an assistant turn that called tools, sent back with the results.
+    thinking?: string;
     // Answer of a "tool" message: the name of the function called.
     tool_name?: string;
   }[];
@@ -48,7 +50,7 @@ export interface OllamaChatResponse {
   message: {
     role: string;
     content: string;
-    thinking: string;
+    thinking?: string;
     tool_calls?: OllamaToolCall[];
     images: string[];
   };

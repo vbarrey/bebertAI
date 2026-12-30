@@ -44,13 +44,9 @@ export function toAnthropicChatRequest(input: ChatRequestInput): Anthropic.Messa
 
 /**
  * Like toAnthropicChatRequest, with the tools. The tool results go back in a user message. An assistant turn ending
- * with calls is sent back as Claude wrote it when `turns` has it (keyed by its first call id): its thinking blocks
- * must come back unchanged, the ToolMessage has no room for them.
+ * with calls is sent back as Claude wrote it, from its providerData: its thinking blocks must come back unchanged.
  */
-export function toAnthropicToolRequest(
-  input: ToolChatRequest,
-  turns: ReadonlyMap<string, Anthropic.ContentBlockParam[]> = new Map(),
-): Anthropic.MessageStreamParams {
+export function toAnthropicToolRequest(input: ToolChatRequest): Anthropic.MessageStreamParams {
   const system = input.messages
     .flatMap((message) => (message.role === "system" ? [message.content] : []))
     .join("\n\n");
@@ -74,7 +70,7 @@ export function toAnthropicToolRequest(
       case "assistant": {
         const calls = message.toolCalls ?? [];
         if (!calls.length) return [{ role: "assistant", content: message.content }];
-        const written = turns.get(calls[0].id);
+        const written = message.providerData as Anthropic.ContentBlockParam[] | undefined;
         if (written) return [{ role: "assistant", content: written }];
         return [{
           role: "assistant",

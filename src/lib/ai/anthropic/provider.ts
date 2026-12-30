@@ -20,8 +20,6 @@ export class AnthropicProvider implements AIProviderClient, ToolCallingClient {
   id: string;
   name: string;
   client: Anthropic;
-  // The turns ending with tool calls, as Claude wrote them, by first call id: sent back with their thinking blocks.
-  private toolTurns = new Map<string, Anthropic.ContentBlockParam[]>();
 
   constructor(id: string, name: string, config: AnthropicConfiguration) {
     this.id = id;
@@ -74,7 +72,7 @@ export class AnthropicProvider implements AIProviderClient, ToolCallingClient {
   }
 
   async *chatWithTools(input: ToolChatRequest): AsyncGenerator<ToolChatEvent> {
-    const stream = this.client.messages.stream(toAnthropicToolRequest(input, this.toolTurns));
+    const stream = this.client.messages.stream(toAnthropicToolRequest(input));
 
     try {
       for await (const event of stream) {
@@ -104,8 +102,8 @@ export class AnthropicProvider implements AIProviderClient, ToolCallingClient {
       yield { type: "done", stopReason: "end" };
       return;
     }
-    this.toolTurns.set(calls[0].id, message.content);
-    yield { type: "tool_calls", calls };
+    // The whole turn, thinking blocks included, replayed unchanged with the tool results.
+    yield { type: "tool_calls", calls, providerData: message.content };
     yield { type: "done", stopReason: "tool_calls" };
   }
 

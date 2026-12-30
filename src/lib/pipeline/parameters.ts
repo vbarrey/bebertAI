@@ -77,7 +77,7 @@ const RetrievalParametersSchema = z.object({
         providerId: z.string().default(""),
         modelName: z.string().default(""),
         // Candidates fetched before the reranker keeps topK of them.
-        candidates: z.number().int().positive().default(20),
+        candidates: z.number().int().positive().max(100).default(20),
     }).prefault({}),
 });
 

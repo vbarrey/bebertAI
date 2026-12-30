@@ -59,6 +59,7 @@ export function toOllamaToolRequest(input: ToolChatRequest): OllamaChatRequest {
                 return [{
                     role: "assistant",
                     content: message.content,
+                    ...(typeof message.providerData === "string" ? { thinking: message.providerData } : {}),
                     ...(message.toolCalls?.length
                         ? { tool_calls: message.toolCalls.map((call) => ({ function: { name: call.name, arguments: call.input } })) }
                         : {}),
