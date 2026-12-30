@@ -43,8 +43,19 @@ function toPostgres(value: unknown, type: string): unknown {
     return date.toISOString().slice(0, -1);
   }
   if (typeof value === "bigint") return value.toString();
+  // PostgreSQL refuses the NUL character in a text, and its escape in a JSON string: SQLite kept them.
+  if (typeof value === "string" && type === "jsonb" && value.includes("\\u0000")) {
+    return JSON.stringify(JSON.parse(value, (_, item) => (typeof item === "string" ? item.replaceAll("\0", "") : item)));
+  }
+  if (typeof value === "string") return value.replaceAll("\0", "");
   return value;
 }
+
+export type MigrationResult = {
+  counts: Record<string, number>;
+  // Rows whose NUL characters were dropped, by table.
+  cleaned: Record<string, number>;
+};
 
 /** The migrations of the SQLite file must all be applied: its columns are then those of the PostgreSQL schema. */
 function checkSqliteMigrations(sqlite: Database.Database) {
@@ -61,7 +72,7 @@ function checkSqliteMigrations(sqlite: Database.Database) {
   }
 }
 
-export async function migrateSqliteToPostgres(sqlitePath: string, databaseUrl: string): Promise<Record<string, number>> {
+export async function migrateSqliteToPostgres(sqlitePath: string, databaseUrl: string): Promise<MigrationResult> {
   const sqlite = new Database(sqlitePath, { readonly: true, fileMustExist: true });
   sqlite.defaultSafeIntegers(true);
   const pg = new Client({ connectionString: databaseUrl });
@@ -92,6 +103,9 @@ export async function migrateSqliteToPostgres(sqlitePath: string, databaseUrl: s
 
     await pg.query("BEGIN");
     const counts: Record<string, number> = {};
+    const cleaned: Record<string, number> = {};
+    // Characters of the chunk texts copied (code points, as PostgreSQL counts them): compared once written.
+    let chunkCharacters = 0;
 
     for (const table of TABLES) {
       const tableColumns = columns.get(table)!;
@@ -110,8 +124,13 @@ export async function migrateSqliteToPostgres(sqlitePath: string, databaseUrl: s
       };
 
       for (const row of sqlite.prepare(`SELECT ${list} FROM ${quote(table)}`).iterate() as IterableIterator<Record<string, unknown>>) {
-        batch.push(tableColumns.map(({ name, type }) =>
-          table === DEFERRED.table && name === DEFERRED.column ? null : toPostgres(row[name], type)));
+        const values = tableColumns.map(({ name, type }) =>
+          table === DEFERRED.table && name === DEFERRED.column ? null : toPostgres(row[name], type));
+        const withNul = tableColumns.some(({ name }) => typeof row[name] === "string" && (row[name] as string).includes("\0"))
+          || tableColumns.some(({ name, type }) => type === "jsonb" && typeof row[name] === "string" && (row[name] as string).includes("\\u0000"));
+        if (withNul) cleaned[table] = (cleaned[table] ?? 0) + 1;
+        if (table === "Chunk") chunkCharacters += [...(row.text as string).replaceAll("\0", "")].length;
+        batch.push(values);
         if (batch.length === batchSize) await flush();
       }
       await flush();
@@ -121,9 +140,9 @@ export async function migrateSqliteToPostgres(sqlitePath: string, databaseUrl: s
       await pg.query(`UPDATE ${quote(DEFERRED.table)} SET ${quote(DEFERRED.column)} = $1 WHERE "id" = $2`, [row.value, row.id]);
     }
 
-    await verify(sqlite, pg, counts);
+    await verify(sqlite, pg, counts, chunkCharacters);
     await pg.query("COMMIT");
-    return counts;
+    return { counts, cleaned };
   } catch (error) {
     await pg.query("ROLLBACK").catch(() => {});
     throw error;
@@ -134,7 +153,7 @@ export async function migrateSqliteToPostgres(sqlitePath: string, databaseUrl: s
 }
 
 /** The same rows on both sides, and a few values compared: the latest dates, the text of the chunks, the JSON. */
-async function verify(sqlite: Database.Database, pg: Client, counts: Record<string, number>) {
+async function verify(sqlite: Database.Database, pg: Client, counts: Record<string, number>, chunkCharacters: number) {
   const single = (sql: string) => Object.values(sqlite.prepare(sql).get() as object)[0];
   const postgres = async (sql: string) => Object.values((await pg.query(sql)).rows[0])[0];
 
@@ -147,11 +166,14 @@ async function verify(sqlite: Database.Database, pg: Client, counts: Record<stri
   // The same SQL on both sides; the dates written as toPostgres writes them.
   const checks: [label: string, sqlite: string, postgres: string][] = [
     ["dernière mise à jour d'un document", `SELECT max("updatedAt") FROM "Document"`, `SELECT to_char(max("updatedAt"), 'YYYY-MM-DD"T"HH24:MI:SS.MS') FROM "Document"`],
-    ["texte des chunks", `SELECT sum(length("text")) FROM "Chunk"`, `SELECT sum(length("text")) FROM "Chunk"`],
     ["taille du cache d'embeddings", `SELECT sum(length("embedding")) FROM "EmbeddingCache"`, `SELECT sum(length("embedding")) FROM "EmbeddingCache"`],
     ["modèles par défaut", `SELECT count("defaultModelId") FROM "AIProvider"`, `SELECT count("defaultModelId") FROM "AIProvider"`],
     ["sources des messages", `SELECT count("sources") FROM "Message"`, `SELECT count("sources") FROM "Message"`],
   ];
+  // SQLite's length() stops at a NUL character: the chunk texts are counted as they were copied.
+  const characters = Number(await postgres(`SELECT coalesce(sum(length("text")), 0) FROM "Chunk"`));
+  if (characters !== chunkCharacters) throw new Error(`Contrôle « texte des chunks » : ${chunkCharacters} caractères copiés, ${characters} PostgreSQL.`);
+
   for (const [label, sqliteSql, postgresSql] of checks) {
     const raw = single(sqliteSql);
     const expected = raw === null ? null : String(label.startsWith("dernière") ? toPostgres(raw, "timestamp") : raw);
@@ -170,8 +192,10 @@ if (require.main === module) {
 
   const start = Date.now();
   migrateSqliteToPostgres(sqlitePath, process.env.DATABASE_URL)
-    .then((counts) => {
-      for (const [table, count] of Object.entries(counts)) console.log(`${table.padEnd(28)} ${count}`);
+    .then(({ counts, cleaned }) => {
+      for (const [table, count] of Object.entries(counts)) {
+        console.log(`${table.padEnd(28)} ${count}${cleaned[table] ? ` (dont ${cleaned[table]} sans leurs caractères NUL)` : ""}`);
+      }
       console.log(`Migration terminée et vérifiée en ${((Date.now() - start) / 1000).toFixed(1)} s.`);
     })
     .catch((error) => {

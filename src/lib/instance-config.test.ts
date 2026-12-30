@@ -55,6 +55,40 @@ describe("instance config", () => {
     assert.equal((await runtime.getPipelineConfig()).parameters.embedding.modelName, parameters.embedding.modelName);
   });
 
+  it("an embedding change waits for a document being enqueued in another transaction, then is refused", async () => {
+    const { createPrismaClient } = await import("@/lib/prisma");
+    const other = createPrismaClient(process.env.DATABASE_URL);
+    await createDocument("doc-enqueued", "user-bob", "PROCESSED");
+    const { parameters } = await runtime.getPipelineConfig();
+
+    try {
+      // The other transaction set the document PENDING and has not committed yet when the change is saved.
+      let written!: () => void;
+      let commit!: () => void;
+      const isWritten = new Promise<void>((resolve) => (written = resolve));
+      const enqueue = other.$transaction(async (tx) => {
+        await tx.document.update({ where: { id: "doc-enqueued" }, data: { indexingStatus: "PENDING" } });
+        written();
+        await new Promise<void>((resolve) => (commit = resolve));
+      });
+      await isWritten;
+
+      let settled = false;
+      const saving = runtime.updatePipelineParameters({ ...parameters, embedding: { ...parameters.embedding, modelName: "another-model" } });
+      saving.then(() => (settled = true), () => (settled = true));
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      assert.equal(settled, false, "the save waits for the transaction under way");
+
+      commit();
+      await enqueue;
+      await assert.rejects(saving, /1 document\(s\) en cours d'indexation/);
+      assert.equal((await runtime.getPipelineConfig()).parameters.embedding.modelName, parameters.embedding.modelName);
+    } finally {
+      await prisma.document.delete({ where: { id: "doc-enqueued" } });
+      await other.$disconnect();
+    }
+  });
+
   it("a reindex flag: one user's documents, or every user's with null", async () => {
     await createDocument("doc-alice", "user-alice", "PROCESSED");
     await createDocument("doc-bob", "user-bob", "PROCESSED");

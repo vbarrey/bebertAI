@@ -33,6 +33,7 @@ export function latinizeLookalikes(text: string): string {
 /** Extracted text as every later step expects it. */
 export function normalizeExtractedText(text: string): string {
     // PDF and OCR text may hold decomposed accents (e + combining acute): Qdrant BM25 does not match them
-    // with the composed form the questions are typed in.
-    return latinizeLookalikes(text.normalize("NFC"));
+    // with the composed form the questions are typed in. NUL characters (a UTF-16 text read as UTF-8, some PDFs)
+    // are dropped: PostgreSQL refuses them in a text.
+    return latinizeLookalikes(text.replaceAll("\0", "").normalize("NFC"));
 }

@@ -26,4 +26,12 @@ describe("normalizeExtractedText", () => {
     it("composes accents and latinizes lookalikes", () => {
         assert.equal(normalizeExtractedText("Contre-lame d’écartement Х.7.232.355".normalize("NFD")), "Contre-lame d’écartement X.7.232.355");
     });
+
+    it("drops the NUL characters of a UTF-16 text read as UTF-8, which PostgreSQL refuses", () => {
+        const utf16 = Buffer.from("\ufeffRapport été", "utf16le").toString("utf8");
+
+        assert.ok(utf16.includes("\0"));
+        assert.equal(normalizeExtractedText(utf16).includes("\0"), false);
+        assert.equal(normalizeExtractedText("a\0b"), "ab");
+    });
 });

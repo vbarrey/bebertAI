@@ -52,15 +52,19 @@ describe("SQLite to PostgreSQL migration", () => {
     run(`INSERT INTO "_AIModelToAIModelCapability" ("A", "B") VALUES ('m1', 'c1')`);
     run(`INSERT INTO "Document" ("id", "userId", "displayName", "format", "checksum", "sourceType", "sourceRef", "indexingStatus", "createdAt", "updatedAt") VALUES ('d1', 'u1', 'Zèbre.pdf', 'PDF', 'x', 'GOOGLE_DRIVE', 'drive-1', 'PROCESSED', '2026-11-21T12:29:58.823+00:00', '2026-11-21T12:39:36.728+00:00')`);
     run(`INSERT INTO "Chunk" ("id", "documentId", "position", "text", "x") VALUES ('k1', 'd1', 0, 'Bonjour « monde »', 0.5)`);
+    // NUL characters, which SQLite keeps and PostgreSQL refuses: a UTF-16 text read as UTF-8, and its excerpt in JSON.
+    run(`INSERT INTO "Chunk" ("id", "documentId", "position", "text") VALUES ('k2', 'd1', 1, ?)`, "R\0a\0p\0p\0o\0r\0t\0 😀");
     run(`INSERT INTO "EmbeddingCache" ("key", "embedding") VALUES ('e1', ?)`, Buffer.from(new Float32Array([1, -2.5]).buffer));
     run(`INSERT INTO "Conversation" ("id", "userId", "updatedAt") VALUES ('v1', 'u1', '2026-12-30T11:54:08.458+00:00')`);
     run(`INSERT INTO "Message" ("id", "conversationId", "role", "content", "sources", "updatedAt") VALUES ('g1', 'v1', 'ASSISTANT', 'Réponse', '[{"documentId":"d1"}]', '2026-12-30T11:54:08.458+00:00')`);
+    run(`INSERT INTO "Message" ("id", "conversationId", "role", "content", "sources", "updatedAt") VALUES ('g2', 'v1', 'ASSISTANT', ?, ?, '2026-12-30T11:54:08.458+00:00')`, "a\0b", JSON.stringify([{ text: "R\0a" }]));
     run(`INSERT INTO "BundleJob" ("id", "userId", "kind", "parameters", "label", "fileSize") VALUES ('b1', 'u1', 'EXPORT', '{}', 'export', 5000000000)`);
     db.close();
 
-    const counts = await migrateSqliteToPostgres(path.join(directory, "bebertai.db"), database.url);
+    const { counts, cleaned } = await migrateSqliteToPostgres(path.join(directory, "bebertai.db"), database.url);
     assert.equal(counts.Document, 1);
     assert.equal(counts._AIModelToAIModelCapability, 1);
+    assert.deepEqual(cleaned, { Chunk: 1, Message: 1 });
 
     const { createPrismaClient } = await import("@/lib/prisma");
     const prisma = createPrismaClient(database.url);
@@ -78,15 +82,20 @@ describe("SQLite to PostgreSQL migration", () => {
       assert.equal(provider.defaultModel?.sizeBytes, BigInt("9007199254740993"));
       assert.deepEqual(provider.defaultModel?.capabilities.map((capability) => capability.name), ["VISION"]);
 
-      const document = await prisma.document.findUniqueOrThrow({ where: { id: "d1" }, include: { chunks: true } });
+      const document = await prisma.document.findUniqueOrThrow({ where: { id: "d1" }, include: { chunks: { orderBy: { position: "asc" } } } });
       assert.equal(document.sourceType, "GOOGLE_DRIVE");
       assert.equal(document.indexedAt, null);
       assert.equal(document.updatedAt.toISOString(), "2026-11-21T12:39:36.728Z");
-      assert.deepEqual(document.chunks.map(({ text, x, y }) => ({ text, x, y })), [{ text: "Bonjour « monde »", x: 0.5, y: null }]);
+      assert.deepEqual(document.chunks.map(({ text, x, y }) => ({ text, x, y })), [
+        { text: "Bonjour « monde »", x: 0.5, y: null },
+        { text: "Rapport 😀", x: null, y: null },
+      ]);
 
       const { embedding } = await prisma.embeddingCache.findUniqueOrThrow({ where: { key: "e1" } });
       assert.deepEqual([...new Float32Array(Uint8Array.from(embedding).buffer)], [1, -2.5]);
       assert.deepEqual((await prisma.message.findUniqueOrThrow({ where: { id: "g1" } })).sources, [{ documentId: "d1" }]);
+      const withNul = await prisma.message.findUniqueOrThrow({ where: { id: "g2" } });
+      assert.deepEqual({ content: withNul.content, sources: withNul.sources }, { content: "ab", sources: [{ text: "Ra" }] });
       assert.equal((await prisma.bundleJob.findUniqueOrThrow({ where: { id: "b1" } })).fileSize, BigInt(5000000000));
     } finally {
       await prisma.$disconnect();

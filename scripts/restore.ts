@@ -12,6 +12,8 @@ import { promisify } from "node:util";
 
 import { QdrantClient } from "@qdrant/js-client-rest";
 
+import { postgresConnection } from "@/lib/backups";
+
 const DATABASE_URL = process.env.DATABASE_URL ?? "postgresql://bebert:bebert@localhost:5432/bebertai";
 const DOCUMENTS_PATH = process.env.DOCUMENTS_STORAGE_PATH ?? "./data/documents";
 const QDRANT_URL = process.env.QDRANT_URL ?? "http://localhost:6333";
@@ -23,7 +25,9 @@ async function main() {
   if (!directory) throw new Error("Usage : npx tsx scripts/restore.ts <dossier de sauvegarde>");
 
   // Every table dropped and recreated from the dump, all or nothing.
-  await run("pg_restore", ["--clean", "--if-exists", "--no-owner", "--single-transaction", "--dbname", DATABASE_URL, path.join(directory, "bebertai.dump")]);
+  // Restore with the version that made the backup: --clean drops only the tables of the dump.
+  const { dbname, env } = postgresConnection(DATABASE_URL);
+  await run("pg_restore", ["--clean", "--if-exists", "--no-owner", "--single-transaction", "--dbname", dbname, path.join(directory, "bebertai.dump")], { env });
   console.log("Base restaurée.");
 
   await rm(DOCUMENTS_PATH, { recursive: true, force: true });

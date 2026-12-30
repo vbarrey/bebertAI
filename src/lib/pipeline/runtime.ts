@@ -2,7 +2,7 @@ import { getVisionModel, PipelineConfig } from "./config";
 import { defaultPipelineParameters } from "./default";
 import { pipelineCapabilities } from "./capabilities";
 import { PipelineParametersSchema, PipelineParameters, requiresImageReindex, requiresReindex } from "./parameters";
-import { prisma, SERIALIZABLE } from "@/lib/prisma";
+import { prisma } from "@/lib/prisma";
 import { deleteChunksCollection } from "@/lib/qdrant/collections";
 import { flagIndexedDocumentsForReindex } from "@/lib/mutations/document";
 import { currentChunking, staleImagesWhere } from "@/lib/queries/admin-indexing";
@@ -68,6 +68,9 @@ export async function updatePipelineParameters(parameters: unknown): Promise<Pip
   // Checked in the transaction that saves: a document enqueued meanwhile cannot slip between the check and the save.
   await prisma.$transaction(async (tx) => {
     if (reindex) {
+      // No document goes PENDING and no bundle import starts until this commits: the writes already under way are
+      // committed first and counted below, the later ones wait and then read the new parameters.
+      await tx.$executeRaw`LOCK TABLE "Document", "BundleJob" IN SHARE MODE`;
       // A running job, or a bundle import, uses the parameters it was enqueued with and would end up indexed with
       // the old ones.
       const indexing = await tx.document.count({ where: { indexingStatus: { in: [IndexingStatus.PENDING, IndexingStatus.PROCESSING] } } });
@@ -81,7 +84,7 @@ export async function updatePipelineParameters(parameters: unknown): Promise<Pip
 
     await tx.pipelineParameters.update({ where: { id: ID }, data: { parameters: JSON.stringify(validatedParameters) } });
     if (reindex) await flagIndexedDocumentsForReindex(null, tx);
-  }, SERIALIZABLE);
+  });
 
   const collectionsLeft = reindex ? await deleteStaleCollections() : 0;
   const imagesToReindex = !reindex && requiresImageReindex(current.parameters, validatedParameters)

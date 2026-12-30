@@ -10,3 +10,15 @@ export function backupsToDelete(names: string[]): string[] {
 
   return backups.filter((name) => !kept.has(name));
 }
+
+/**
+ * The arguments of pg_dump and pg_restore for this database: its address without the password, which goes through
+ * the environment (PGPASSWORD). A failed command's error, written to the logs, and ps show the address only.
+ */
+export function postgresConnection(databaseUrl: string): { dbname: string; env: NodeJS.ProcessEnv } {
+  const url = new URL(databaseUrl);
+  const password = decodeURIComponent(url.password);
+  url.password = "";
+
+  return { dbname: url.toString(), env: { ...process.env, PGPASSWORD: password } };
+}

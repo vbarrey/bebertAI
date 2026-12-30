@@ -15,7 +15,7 @@ import { promisify } from "node:util";
 
 import { QdrantClient } from "@qdrant/js-client-rest";
 
-import { backupsToDelete } from "@/lib/backups";
+import { backupsToDelete, postgresConnection } from "@/lib/backups";
 
 const DATABASE_URL = process.env.DATABASE_URL ?? "postgresql://bebert:bebert@localhost:5432/bebertai";
 const BACKUP_PATH = process.env.BACKUP_PATH ?? "./data/backups";
@@ -26,7 +26,8 @@ const run = promisify(execFile);
 
 async function backUp(directory: string) {
   // A consistent copy of the database (a single snapshot), taken while the other processes keep working.
-  await run("pg_dump", ["--format=custom", "--file=bebertai.dump", "--dbname", DATABASE_URL], { cwd: directory });
+  const { dbname, env } = postgresConnection(DATABASE_URL);
+  await run("pg_dump", ["--format=custom", "--file=bebertai.dump", "--dbname", dbname], { cwd: directory, env });
 
   await mkdir(DOCUMENTS_PATH, { recursive: true });
   // Run from the backup directory, forward slashes: on Windows, GNU tar takes "C:" for a remote host and "\\" for escapes.

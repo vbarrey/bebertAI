@@ -97,10 +97,19 @@ git checkout <version PostgreSQL>
 echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)" >> .env
 docker compose build
 
-docker compose up -d postgres redis qdrant
+# Contrôle sur une copie de la base SQLite (dans le conteneur, supprimée avec lui) : les textes contenant le caractère
+# NUL, que PostgreSQL refuse. L'outil le retire et compte ces lignes ; un total non nul signale des extraits abîmés
+# (un TXT en UTF-16 par exemple), à réindexer ensuite.
+CHECK='const db = new (require("better-sqlite3"))("/tmp/controle.db", { readonly: true });
+console.log("chunks :", db.prepare(`SELECT count(*) n FROM "Chunk" WHERE instr("text", char(0)) > 0`).get().n);
+console.log("messages :", db.prepare(`SELECT count(*) n FROM "Message" WHERE instr("content", char(0)) > 0 OR instr("sources", ?) > 0`).get("\\u0000").n);'
+docker compose run --rm --no-deps -e CHECK="$CHECK" app sh -c 'cp /app/data/database/bebertai.db /tmp/controle.db && node -e "$CHECK"'
+
+docker compose up -d --wait postgres redis qdrant   # attend postgres « healthy » : run --no-deps ne l'attend pas
 docker compose run --rm --no-deps app npx prisma migrate deploy
 docker compose run --rm --no-deps app npx tsx scripts/migrate-sqlite-to-postgres.ts /app/data/database/bebertai.db
-# Affiche les lignes de chaque table puis « Migration terminée et vérifiée » ; sinon rien n'est écrit.
+# Affiche les lignes de chaque table (et celles dont les caractères NUL ont été retirés) puis « Migration terminée
+# et vérifiée » ; sinon rien n'est écrit.
 
 docker compose up -d
 docker compose ps                             # l'app « healthy »
@@ -112,7 +121,7 @@ Contrôler : connexion, page Documents (même total), une question dans le chat,
 **Si la migration échoue** : rien n'a été écrit dans PostgreSQL (une transaction) ; corriger la cause et la relancer.
 Une base PostgreSQL non vide est refusée : si l'app a démarré avant la copie (elle crée l'invitation du premier
 administrateur et les capacités des modèles), repartir d'un volume neuf : `docker compose rm -sf postgres`,
-`docker volume rm <projet>_postgres`, puis reprendre à `docker compose up -d postgres redis qdrant`.
+`docker volume rm <projet>_postgres`, puis reprendre à `docker compose up -d --wait postgres redis qdrant`.
 
 **Retour arrière** (tant que le fichier SQLite est là, mais ce qui a été écrit dans PostgreSQL depuis est perdu) :
 
@@ -200,13 +209,16 @@ Les sauvegardes restent sur le serveur : elles ne protègent pas d'une panne de 
 
 ```sh
 docker compose stop caddy app worker backup    # plus d'écriture pendant la restauration
-docker compose up -d postgres qdrant
+docker compose up -d --wait postgres qdrant
 docker compose run --rm --no-deps backup npx tsx scripts/restore.ts /app/backups/<date>
 docker compose up -d
 ```
 
 La base (`pg_restore --clean`, en une transaction), les documents et les collections Qdrant sont remplacés par ceux de
-la sauvegarde. Les sauvegardes d'avant PostgreSQL (`bebertai.db`) se restaurent avec la version SQLite qui les a faites.
+la sauvegarde. Restaurer avec la version de Bebert AI qui a fait la sauvegarde : `--clean` ne supprime que les tables du
+dump, une table ajoutée depuis par une migration resterait et la migration échouerait ensuite. `pg_restore` doit aussi
+être d'une version au moins égale au `pg_dump` qui l'a écrite (le client 17 de l'image avec le serveur 17). Les
+sauvegardes d'avant PostgreSQL (`bebertai.db`) se restaurent avec la version SQLite qui les a faites.
 
 ## 6. Charge
 
