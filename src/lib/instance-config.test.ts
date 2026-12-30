@@ -4,7 +4,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { after, before, describe, it } from "node:test";
+import { after, before, describe, it, mock } from "node:test";
 
 // A database of its own, created by the migrations: set before the modules reading DATABASE_URL are loaded.
 const directory = mkdtempSync(path.join(tmpdir(), "bebert-instance-config-"));
@@ -197,6 +197,13 @@ describe("instance config", () => {
     const first = await runtime.getPipelineConfig();
     assert.deepEqual(await runtime.getPipelineConfig(), first);
     assert.deepEqual(await prisma.pipelineParameters.findMany({ select: { id: true } }), [{ id: 1 }]);
+
+    // The database refuses a second row, with or without id.
+    // Prisma puts the database message in `meta`.
+    const singleRow = (error: Error & { meta?: unknown }) => /single row/.test(error.message + JSON.stringify(error.meta));
+    await assert.rejects(prisma.pipelineParameters.create({ data: { id: 2, parameters: "{}" } }), singleRow);
+    await assert.rejects(prisma.$executeRawUnsafe(`INSERT INTO "PipelineParameters" ("parameters", "updatedAt") VALUES ('{}', 0)`), singleRow);
+    assert.equal(await prisma.pipelineParameters.count(), 1);
   });
 
   it("an embedding change is refused while another user's document is indexing or a bundle import runs, before Qdrant", async () => {
@@ -233,5 +240,32 @@ describe("instance config", () => {
     await createDocument("doc-bob-processed", "user-bob", "PROCESSED");
 
     assert.deepEqual(await collections.usersWithOnlyStaleVectors(), ["user-alice"]);
+  });
+
+  it("an embedding change is saved even when a collection fails to go, left to the next start", async () => {
+    await createDocument("doc-carol", "user-carol", "PROCESSED");
+    const { qdrant } = await import("@/lib/qdrant/client");
+    const deleted: string[] = [];
+    mock.method(qdrant, "getAliases", async () => ({ aliases: [] }));
+    mock.method(qdrant, "collectionExists", async () => ({ exists: true }));
+    mock.method(qdrant, "deleteCollection", async (name: string) => {
+      deleted.push(name);
+      if (deleted.length === 2) throw new Error("Qdrant timeout");
+      return true;
+    });
+
+    try {
+      const { parameters } = await runtime.getPipelineConfig();
+      await runtime.updatePipelineParameters({ ...parameters, embedding: { ...parameters.embedding, modelName: "another-model" } });
+    } finally {
+      mock.restoreAll();
+    }
+
+    // Every collection tried, the failure did not stop the others.
+    assert.equal(deleted.length, 3);
+    assert.equal((await runtime.getPipelineConfig()).parameters.embedding.modelName, "another-model");
+    assert.equal(await prisma.document.count({ where: { indexingStatus: "PROCESSED" } }), 0);
+    // The one left is deleted at the next start.
+    assert.deepEqual((await collections.usersWithOnlyStaleVectors()).sort(), ["user-alice", "user-bob", "user-carol"]);
   });
 });
