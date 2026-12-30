@@ -3,6 +3,7 @@ import { createProviderClient } from "@/lib/ai/provider-factory";
 import { prisma } from "@/lib/prisma";
 import { PipelineCapabilities } from "./capabilities";
 import { PipelineParameters } from "./parameters"
+import { PipelineSetupError } from "@/lib/ai/chat/error-message";
 
 export type PipelineConfig = {
     parameters: PipelineParameters; // Stored in Prisma database - Contains parameters that can be tunes for each steps of the pipeline (size of chunks, models for embedding or generating etc...)
@@ -25,7 +26,7 @@ export async function getPipelineProvider(
     });
 
     if (!stored) {
-        throw new Error(
+        throw new PipelineSetupError(
             `Pipeline non configuré pour l'étape « ${step} » : provider "${providerId}" inconnu (modèle "${modelName}"). ` +
             `L'administrateur doit le configurer (Administration > Pipeline).`,
         );
@@ -33,15 +34,15 @@ export async function getPipelineProvider(
 
     // Disabled by an admin: kept by the pipeline or a conversation that picked it before.
     if (!stored.enabled) {
-        throw new Error(`Le fournisseur « ${stored.name} » (étape « ${step} ») est désactivé : un administrateur doit l'activer (Administration > Fournisseurs et modèles) ou en choisir un autre.`);
+        throw new PipelineSetupError(`Le fournisseur « ${stored.name} » (étape « ${step} ») est désactivé : un administrateur doit l'activer (Administration > Fournisseurs et modèles) ou en choisir un autre.`);
     }
 
     if (!stored.models[0]) {
-        throw new Error(`Le modèle « ${modelName} » (étape « ${step} ») n'est plus proposé par « ${stored.name} » : un administrateur doit synchroniser ses modèles (Administration > Fournisseurs et modèles) ou en choisir un autre.`);
+        throw new PipelineSetupError(`Le modèle « ${modelName} » (étape « ${step} ») n'est plus proposé par « ${stored.name} » : un administrateur doit synchroniser ses modèles (Administration > Fournisseurs et modèles) ou en choisir un autre.`);
     }
 
     if (!stored.models[0].enabled) {
-        throw new Error(`Le modèle « ${modelName} » (étape « ${step} ») est désactivé : un administrateur doit l'activer (Administration > Fournisseurs et modèles) ou en choisir un autre.`);
+        throw new PipelineSetupError(`Le modèle « ${modelName} » (étape « ${step} ») est désactivé : un administrateur doit l'activer (Administration > Fournisseurs et modèles) ou en choisir un autre.`);
     }
 
     return createProviderClient(stored);

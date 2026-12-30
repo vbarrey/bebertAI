@@ -91,4 +91,14 @@ describe("chat models: what the chat offers every user", () => {
     assert.equal(await chatModels.getConversationChatModel(conversation.id), null);
     assert.deepEqual((await engine.getConversationModels(conversation.id, defaults)).generationModel, { providerId: ids.anthropic, modelName: "zeta" });
   });
+
+  it("a disabled default model: a user is told to warn the admin, the admin gets the details", async () => {
+    const { getPipelineProvider } = await import("@/lib/pipeline/config");
+    const { PipelineSetupError, userErrorMessage } = await import("@/lib/ai/chat/error-message");
+    const error = await getPipelineProvider({ providerId: ids.anthropic, modelName: "off" }, "génération").catch((caught: unknown) => caught);
+
+    assert.ok(error instanceof PipelineSetupError);
+    assert.equal(userErrorMessage(error, false), "L'assistant n'est pas encore prêt : prévenez votre administrateur.");
+    assert.match(userErrorMessage(error, true), /est désactivé/);
+  });
 });

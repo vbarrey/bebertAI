@@ -315,7 +315,7 @@ export async function runImportJob(jobId: string): Promise<void> {
                         driveAccounts.set(document.driveAccount, (driveAccounts.get(document.driveAccount) ?? 0) + 1);
                     }
                 } catch (error) {
-                    result.failed.push({ name: document.displayName, error: error instanceof Error ? userErrorMessage(error) : String(error) });
+                    result.failed.push({ name: document.displayName, error: error instanceof Error ? userErrorMessage(error, false) : String(error) });
                 }
             }
             done += chunkCount;
@@ -344,7 +344,7 @@ export async function runImportJob(jobId: string): Promise<void> {
     } catch (error) {
         await prisma.bundleJob.update({
             where: { id: jobId },
-            data: { status: JobStatus.FAILED, errorMessage: error instanceof Error ? userErrorMessage(error) : String(error), finishedAt: new Date() },
+            data: { status: JobStatus.FAILED, errorMessage: error instanceof Error ? userErrorMessage(error, false) : String(error), finishedAt: new Date() },
         });
         throw error;
     } finally {

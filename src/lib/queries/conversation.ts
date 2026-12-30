@@ -2,13 +2,6 @@ import { prisma } from "@/lib/prisma";
 import { cache } from "react";
 import type { ChatSource } from "@/lib/ai/types";
 
-export const getConversationModel = cache(
-  async (conversationId: string) => prisma.conversation.findUnique({
-    where: { id: conversationId },
-    select: { model: { select: { providerId: true, name: true } } },
-  })
-);
-
 /** Null when unknown or another user's. */
 export const getConversationWithMessages = cache(
   async (conversationId: string, userId: string) => {

@@ -257,7 +257,7 @@ async function initialize() {
       } catch (error) {
         const message = `${INDEXING_STAGE_LABELS[stage] ?? stage} : ${
           error instanceof Error
-            ? userErrorMessage(error)
+            ? userErrorMessage(error, true)
             : "Erreur d'indexation inconnue"
         }`;
 
