@@ -5,6 +5,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
 
+import { CHUNKING_VERSION, chunkingSignature } from "@/lib/pipeline/parameters";
+
 // A database of its own, created by the migrations: set before the modules reading DATABASE_URL are loaded.
 const directory = mkdtempSync(path.join(tmpdir(), "bebert-bundle-db-"));
 process.env.DATABASE_URL = `file:${path.join(directory, "test.db").replaceAll("\\", "/")}`;
@@ -99,5 +101,41 @@ describe("canary agreement", () => {
     it("is 0 for vectors of another dimension or another count", () => {
         assert.equal(importer.canaryAgreement([[1, 0]], [[1, 0, 0]]), 0);
         assert.equal(importer.canaryAgreement([[1, 0]], [[1, 0], [1, 0]]), 0);
+    });
+});
+
+describe("chunking of an imported bundle document", () => {
+    const pipeline = {
+        extraction: { ocrEnabled: true, ocrMinCharsPerPage: 50, ocrLanguages: ["fra"] },
+        chunking: { chunkSize: 2000, chunkOverlap: 200 },
+    } as Parameters<typeof chunkingSignature>[0];
+
+    it("is the manifest's at the current version, so a reindex only embeds the chunks again", () => {
+        const manifest = { ...pipeline, chunking: { ...pipeline.chunking, version: CHUNKING_VERSION } };
+        assert.equal(importer.importedChunkedWith(manifest, { stale: false }), chunkingSignature(pipeline));
+    });
+
+    it("is unknown for chunks the exporting side knew outdated: chunked again", () => {
+        const manifest = { ...pipeline, chunking: { ...pipeline.chunking, version: CHUNKING_VERSION } };
+        assert.equal(importer.importedChunkedWith(manifest, { stale: true }), null);
+    });
+
+    it("is version 1 for an older bundle, without version nor stale flag: chunked again", () => {
+        assert.equal(importer.importedChunkedWith(pipeline, {}), chunkingSignature(pipeline, 1));
+        assert.notEqual(importer.importedChunkedWith(pipeline, {}), chunkingSignature(pipeline));
+    });
+});
+
+describe("document import", () => {
+    it("keeps the folder the file was imported from", async () => {
+        const { importDocuments, sourceFolder } = await import("@/lib/documents/import");
+        const file = (checksum: string, relativePath?: string) => ({
+            id: checksum, storagePath: null, displayName: "scan_0001.txt", format: "TXT" as const, checksum, fileSize: 1,
+            sourceType: "GOOGLE_DRIVE" as const, sourceRef: checksum, sourcePath: sourceFolder(relativePath),
+        });
+
+        const { documents } = await importDocuments("alice", [file("in-folder", "WW2/RH 8/scan_0001.txt"), file("alone")], new Map(), false);
+
+        assert.deepEqual(documents.map(({ sourcePath }) => sourcePath), ["WW2/RH 8", null]);
     });
 });

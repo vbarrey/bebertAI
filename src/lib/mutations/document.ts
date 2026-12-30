@@ -19,6 +19,7 @@ export async function createDocument(data: {
   sourceType: DocumentSourceType;
   sourceRef?: string | null;
   driveAccountEmail?: string | null;
+  sourcePath?: string | null;
   indexingStatus: IndexingStatus;
   // Imported for this project only.
   ownerProjectId?: string | null;

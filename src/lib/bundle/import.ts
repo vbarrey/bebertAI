@@ -194,6 +194,15 @@ function differences(manifest: BundleManifest, parameters: PipelineParameters): 
     return warnings;
 }
 
+/**
+ * How a document's chunks in the bundle were made (Document.chunkedWith): the manifest's chunking, at the version of the
+ * exporting code (1 when it did not tell). Null when the exporting side knew them outdated: its first reindexing
+ * chunks it again.
+ */
+export function importedChunkedWith(manifest: Pick<BundleManifest, "extraction" | "chunking">, document: Pick<DocumentLine, "stale">): string | null {
+    return document.stale ? null : chunkingSignature(manifest, manifest.chunking.version ?? 1);
+}
+
 /** Writes one document of the bundle; throws with the reason after undoing what it wrote. */
 async function importDocument(
     userId: string,
@@ -201,8 +210,7 @@ async function importDocument(
     document: DocumentLine,
     chunks: { line: ChunkLine; vector: number[] }[],
     parameters: PipelineParameters,
-    // How the bundle's chunks were made (chunkingSignature).
-    chunkedWith: string,
+    manifest: BundleManifest,
 ): Promise<void> {
     const id = randomUUID();
     const storagePath = document.file ? id : null;
@@ -242,8 +250,9 @@ async function importDocument(
                     sourceType: fromDrive ? "GOOGLE_DRIVE" : "LOCAL",
                     sourceRef: fromDrive ? document.sourceRef : null,
                     driveAccountEmail: document.driveAccount,
+                    sourcePath: document.sourcePath ?? null,
                     storagePath,
-                    chunkedWith,
+                    chunkedWith: importedChunkedWith(manifest, document),
                     // Out of the searches until its vectors are in Qdrant.
                     indexingStatus: IndexingStatus.PROCESSING,
                 },
@@ -259,6 +268,7 @@ async function importDocument(
                 batch.map((row, index) => ({ chunkId: row.id, documentId: id, embedding: chunks[start + index]!.vector })),
                 parameters.embedding.sparse,
                 parameters.chunking.chunkSize,
+                document,
             );
         }
 
@@ -294,7 +304,6 @@ export async function runImportJob(jobId: string): Promise<void> {
 
         const result: ImportResult = { imported: 0, skipped: 0, failed: [], chunks: 0, driveAccounts: [], warnings: differences(manifest, parameters) };
         const byChecksum = new Map(documents.map((document) => [document.checksum, document]));
-        const chunkedWith = chunkingSignature(manifest);
         const known = new Set((await prisma.document.findMany({
             where: { userId: job.userId, checksum: { in: documents.map(({ checksum }) => checksum) } },
             select: { checksum: true },
@@ -327,11 +336,11 @@ export async function runImportJob(jobId: string): Promise<void> {
         for await (const { checksum, chunks } of documentChunks(directory, manifest.embedding.dimension)) {
             const document = byChecksum.get(checksum)!;
             withChunks.add(checksum);
-            await finish(document, chunks.length, () => importDocument(job.userId, directory, document, chunks, parameters, chunkedWith));
+            await finish(document, chunks.length, () => importDocument(job.userId, directory, document, chunks, parameters, manifest));
         }
         // Indexed without any text (an empty page): imported too, with no chunk.
         for (const document of documents.filter(({ checksum }) => !withChunks.has(checksum))) {
-            await finish(document, 0, () => importDocument(job.userId, directory, document, [], parameters, chunkedWith));
+            await finish(document, 0, () => importDocument(job.userId, directory, document, [], parameters, manifest));
         }
 
         const connection = await prisma.googleDriveConnection.findUnique({ where: { userId: job.userId }, select: { email: true } });

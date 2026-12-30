@@ -8,7 +8,7 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getPipelineConfig } from "@/lib/pipeline/runtime";
 import { dropStaleChunksCollections } from "@/lib/qdrant/collections";
-import { FAILED_DOCUMENTS_WHERE, STALE_DOCUMENTS_WHERE, reindexDocument } from "@/lib/queries/admin-indexing";
+import { FAILED_DOCUMENTS_WHERE, currentChunking, reindexDocument, staleDocumentsWhere } from "@/lib/queries/admin-indexing";
 import { enqueueIndexingJob } from "@/lib/queue/indexing";
 import { requireAdmin } from "@/lib/session";
 
@@ -26,7 +26,7 @@ export async function retryDocumentsIndexing(documentIds: string[]): Promise<Adm
   return reindexEach(documentIds);
 }
 
-/** Indexes again every document whose vectors were deleted by a pipeline change. */
+/** Indexes again every document whose vectors were deleted by a pipeline change, or whose chunks are outdated. */
 export async function reindexStaleDocuments(): Promise<AdminIndexingResult> {
   await requireAdmin();
 
@@ -38,7 +38,15 @@ export async function reindexStaleDocuments(): Promise<AdminIndexingResult> {
     return { queued: 0, error: "Les anciens vecteurs n'ont pas pu être supprimés (Qdrant injoignable) : réessayez." };
   }
 
-  return reindexEach(await documentIds(STALE_DOCUMENTS_WHERE));
+  let where: Prisma.DocumentWhereInput;
+  try {
+    where = staleDocumentsWhere(currentChunking((await getPipelineConfig()).parameters));
+  } catch (error) {
+    console.error("Admin reindexing: pipeline unreadable:", error);
+    return { queued: 0, error: "Impossible de lire la configuration du pipeline." };
+  }
+
+  return reindexEach(await documentIds(where));
 }
 
 /** Indexes again every document whose last indexing failed or was cancelled. */

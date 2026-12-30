@@ -25,7 +25,22 @@ export type DocumentToImport = {
     sourceRef: string | null;
     // Drive documents: the Google account they come from.
     driveAccountEmail?: string | null;
+    // The folder it comes from in the imported folder (sourceFolder).
+    sourcePath?: string | null;
 };
+
+// Long enough for any real folder path, short enough for the embedded chunk header.
+const MAX_SOURCE_PATH_LENGTH = 500;
+
+/**
+ * The folder of a file from its path in the imported folder ("Archives/RH 8/scan.pdf" gives "Archives/RH 8"), null
+ * for a file imported on its own.
+ */
+export function sourceFolder(relativePath: string | null | undefined): string | null {
+    const folder = (relativePath ?? "").split("/").slice(0, -1).map((part) => part.trim()).filter(Boolean).join("/");
+
+    return folder ? folder.slice(0, MAX_SOURCE_PATH_LENGTH) : null;
+}
 
 type PersistResult = {
     documents: Document[];
@@ -119,6 +134,7 @@ async function persistDocuments(
                 sourceType: file.sourceType,
                 sourceRef: file.sourceRef,
                 driveAccountEmail: file.driveAccountEmail ?? null,
+                sourcePath: file.sourcePath ?? null,
                 indexingStatus: indexImmediately
                     ? "PENDING"
                     : "UNPLANNED",

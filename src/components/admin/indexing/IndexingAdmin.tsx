@@ -56,12 +56,11 @@ function DateTime({ value }: { value: Date | null }) {
   );
 }
 
-export function IndexingAdmin({ overview: { counts, jobs } }: { overview: IndexingOverview }) {
+export function IndexingAdmin({ overview: { counts, stale, jobs } }: { overview: IndexingOverview }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
 
   const active = jobs.some((job) => job.status === "QUEUED" || job.status === "RUNNING");
-  const stale = counts.NEEDREINDEX;
   const failed = counts.FAILED + counts.CANCELLED;
 
   useEffect(() => {

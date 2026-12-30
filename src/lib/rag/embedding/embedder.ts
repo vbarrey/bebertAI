@@ -42,6 +42,19 @@ export function embeddingCacheKey(modelName: string, text: string): string {
   return createHash("sha256").update(`${modelName}\0${text}`).digest("hex");
 }
 
+// What a chunk's embedded text tells of its document.
+export type ChunkContext = { displayName: string; sourcePath?: string | null };
+
+/**
+ * The text embedded for a chunk, dense and BM25 alike: "<title> — <folder>" then the chunk, so that a scan whose folder
+ * names the subject is found by it. The stored and cited text stays the chunk's own.
+ */
+export function chunkEmbeddingText({ displayName, sourcePath }: ChunkContext, text: string): string {
+  const title = displayName.replace(/\.[^.]+$/, "");
+
+  return `${sourcePath ? `${title} — ${sourcePath}` : title}\n\n${text}`;
+}
+
 export class DocumentEmbedder {
 
   private readonly contextLength?: number;
@@ -56,15 +69,17 @@ export class DocumentEmbedder {
     this.cache = cache ?? { get: getCachedEmbeddings, set: cacheEmbeddings };
   }
 
-  async embed(chunks: Chunk[], onProgress?: EmbeddingProgress): Promise<ChunkEmbedding[]> {
+  // The chunks of one document, embedded with its header (chunkEmbeddingText).
+  async embed(document: ChunkContext, chunks: Chunk[], onProgress?: EmbeddingProgress): Promise<ChunkEmbedding[]> {
 
     if (chunks.length === 0) {
       return [];
     }
 
-    const keys = chunks.map((chunk) => embeddingCacheKey(this.modelName, chunk.text));
+    const texts = chunks.map((chunk) => chunkEmbeddingText(document, chunk.text));
+    const keys = texts.map((text) => embeddingCacheKey(this.modelName, text));
     // A text repeated in the document (page headers) is embedded once.
-    const textByKey = new Map(keys.map((key, index) => [key, chunks[index]!.text]));
+    const textByKey = new Map(keys.map((key, index) => [key, texts[index]!]));
     const vectors = await this.cache.get([...textByKey.keys()]);
     const missing = [...textByKey.keys()].filter((key) => !vectors.has(key));
 

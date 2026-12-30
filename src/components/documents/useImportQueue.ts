@@ -180,6 +180,7 @@ export function useImportQueue({ addDocuments, onIndexingStarted, projectId }: O
           format: item.source.format,
           fileSize: item.size ?? 0,
           checksum,
+          relativePath: item.relativePath,
         }],
         decisions,
         indexImmediately: item.indexImmediately,

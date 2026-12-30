@@ -64,7 +64,12 @@ export const BundleManifestSchema = z.object({
     sparse: z.object({ k: z.number().positive(), b: z.number().min(0).max(1), asciiFolding: z.boolean() }),
     // How the chunks were made: the same as the importing pipeline's, a reindex only embeds them again.
     extraction: ExtractionParametersSchema,
-    chunking: z.object({ chunkSize: z.number().int().positive(), chunkOverlap: z.number().int().nonnegative() }),
+    chunking: z.object({
+        chunkSize: z.number().int().positive(),
+        chunkOverlap: z.number().int().nonnegative(),
+        // CHUNKING_VERSION of the exporting code; absent before it was written: 1.
+        version: z.number().int().positive().optional(),
+    }),
     // The Google accounts of the Drive documents without their file: the one to connect to open them.
     driveAccounts: z.array(z.object({ email: z.string(), documents: z.number().int().positive() })),
     // Of every other entry, manifest excluded.
@@ -92,6 +97,10 @@ export const DocumentLineSchema = z.object({
     // The Drive file id.
     sourceRef: z.string().max(200).nullable(),
     driveAccount: z.string().max(320).nullable(),
+    // Its folder at its import (Document.sourcePath); absent from older bundles.
+    sourcePath: z.string().max(500).nullish(),
+    // Its chunks were made otherwise than the manifest's chunking says; absent from older bundles: as the manifest.
+    stale: z.boolean().optional(),
     // Its original file in the bundle, files/<checksum>; null for a Drive document exported without its file.
     file: z.string().refine((path) => /^files\/[a-f0-9]{64}$/.test(path)).nullable(),
 }).refine(

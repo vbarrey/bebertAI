@@ -31,6 +31,14 @@ describe("bundle format", () => {
         assert.ok(!DocumentLineSchema.safeParse({ ...document, sourceType: "GOOGLE_DRIVE", file: null }).success);
     });
 
+    it("reads the folder of a document, absent from older bundles", () => {
+        assert.equal(DocumentLineSchema.parse({ ...document, sourcePath: "Archives/RH 8" }).sourcePath, "Archives/RH 8");
+        assert.equal(DocumentLineSchema.parse(document).sourcePath, undefined);
+        assert.equal(DocumentLineSchema.parse({ ...document, stale: true }).stale, true);
+        assert.equal(DocumentLineSchema.parse(document).stale, undefined);
+        assert.ok(!DocumentLineSchema.safeParse({ ...document, sourcePath: "x".repeat(501) }).success);
+    });
+
     it("refuses a file path out of files/", () => {
         assert.ok(!DocumentLineSchema.safeParse({ ...document, file: "../../etc/passwd" }).success);
     });

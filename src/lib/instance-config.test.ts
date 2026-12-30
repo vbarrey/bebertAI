@@ -228,7 +228,8 @@ describe("instance config", () => {
   });
 
   it("stale vectors: the users with documents, none indexed nor indexing", async () => {
-    // Alice: NEEDREINDEX and FAILED. Bob: one PROCESSED among them. Carol: no document.
+    // Alice: NEEDREINDEX and FAILED. Bob: one PROCESSED among them, of an outdated chunking (chunkedWith null): to
+    // reindex (staleDocumentsWhere) but searchable meanwhile, his collection is kept. Carol: no document.
     await createDocument("doc-alice-failed", "user-alice", "FAILED");
     await createDocument("doc-bob-processed", "user-bob", "PROCESSED");
 

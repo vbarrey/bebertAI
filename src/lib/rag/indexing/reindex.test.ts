@@ -21,6 +21,10 @@ describe("chunkingSignature", () => {
         assert.notEqual(chunkingSignature({ ...pipeline, chunking: { chunkSize: 1000, chunkOverlap: 200 } }), chunkingSignature(pipeline));
         assert.notEqual(chunkingSignature({ ...pipeline, extraction: { ...pipeline.extraction, ocrEnabled: false } }), chunkingSignature(pipeline));
     });
+
+    it("changes with the chunking version: documents chunked by the previous code are chunked again", () => {
+        assert.notEqual(chunkingSignature(pipeline, 1), chunkingSignature(pipeline));
+    });
 });
 
 describe("reindex", () => {
