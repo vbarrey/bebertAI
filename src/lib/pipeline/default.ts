@@ -47,6 +47,11 @@ export const defaultPipelineParameters: PipelineParameters = {
                 modelName: "",
             },
         },
+        rerank: {
+            providerId: "",
+            modelName: "",
+            candidates: 20,
+        },
     },
     generation: {
         providerId: UNSET,
@@ -55,5 +60,9 @@ export const defaultPipelineParameters: PipelineParameters = {
         maxTokens: 1000,
         think: false,
         systemPrompt: DEFAULT_SYSTEM_PROMPT,
+    },
+    agent: {
+        enabled: false,
+        maxToolRounds: 4,
     },
 };

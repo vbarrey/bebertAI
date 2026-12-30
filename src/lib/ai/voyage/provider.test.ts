@@ -45,4 +45,22 @@ describe("VoyageProvider", () => {
 
         await assert.rejects(provider.chat().next(), /que des modèles d'embedding/);
     });
+
+    it("reranks the documents, best first, and lists the rerankers", async () => {
+        const bodies = fakeFetch({ status: 200, body: { data: [{ index: 1, relevance_score: 0.9 }, { index: 0, relevance_score: 0.2 }] } });
+
+        const ranked = await provider.rerank({ model: "rerank-2.5", query: "q", documents: ["a", "b"], topN: 2 });
+
+        assert.deepEqual(ranked, [{ index: 1, score: 0.9 }, { index: 0, score: 0.2 }]);
+        assert.deepEqual(bodies[0], { model: "rerank-2.5", query: "q", documents: ["a", "b"], top_k: 2 });
+        const rerankers = (await provider.models()).filter((model) => model.capabilities?.includes("RERANKING"));
+        assert.deepEqual(rerankers.map((model) => model.name), ["rerank-2.5", "rerank-2.5-lite"]);
+    });
+
+    it("fails the reranking at once when rate limited, without waiting", async () => {
+        const bodies = fakeFetch({ status: 429, body: { detail: "rate limited" } });
+
+        await assert.rejects(provider.rerank({ model: "rerank-2.5", query: "q", documents: ["a"] }), /STATUS 429/);
+        assert.equal(bodies.length, 1);
+    });
 });

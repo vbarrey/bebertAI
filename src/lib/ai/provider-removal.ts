@@ -24,8 +24,9 @@ export async function removeProvider(providerId: string): Promise<boolean> {
       };
       unset(parameters.generation, UNSET);
       unset(parameters.embedding, UNSET);
-      // The translation is optional: "" turns it off.
+      // The translation and the reranker are optional: "" turns it off.
       unset(parameters.retrieval?.hybrid?.translation, "");
+      unset(parameters.retrieval?.rerank, "");
       await tx.pipelineParameters.update({ where: { id: 1 }, data: { parameters: JSON.stringify(parameters) } });
     }
 

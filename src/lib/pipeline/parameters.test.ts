@@ -111,8 +111,21 @@ describe("requiresReindex", () => {
         next.retrieval.topK = 12;
         next.retrieval.hybrid.sparseWeight = 2;
         next.generation.temperature = 0.1;
+        next.retrieval.rerank = { providerId: "p", modelName: "rerank-2.5", candidates: 30 };
+        next.agent = { enabled: true, maxToolRounds: 2 };
 
         assert.equal(requiresReindex(defaultPipelineParameters, next), false);
+    });
+
+    it("loads parameters stored without agent nor reranker with them off", () => {
+        const stored = copy();
+        delete stored.agent;
+        delete stored.retrieval.rerank;
+
+        const parsed = PipelineParametersSchema.parse(stored);
+        assert.deepEqual(parsed.agent, { enabled: false, maxToolRounds: 4 });
+        assert.deepEqual(parsed.retrieval.rerank, { providerId: "", modelName: "", candidates: 20 });
+        assert.equal(PipelineParametersSchema.safeParse({ ...stored, agent: { maxToolRounds: 5 } }).success, false);
     });
 
     it("is true when extraction, chunking or embedding changes", () => {
