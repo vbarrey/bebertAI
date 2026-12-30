@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { AlertCircle, Check, ChevronDown, ChevronUp, CircleDashed, MinusCircle, TriangleAlert } from "lucide-react";
 
+import { Bebert } from "@/components/brand/Bebert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Progress } from "@/components/ui/progress";
@@ -10,7 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Spinner } from "@/components/ui/spinner";
 import { TruncatedText } from "@/components/ui/truncated-text";
 import { cn } from "@/lib/utils";
-import type { ConflictRule } from "@/lib/documents/import-queue";
+import { importMood, type ConflictRule } from "@/lib/documents/import-queue";
 
 import { IndexingProgress } from "./DocumentStatusBadge";
 import { isFinished, isPending, type ImportItem, type ImportQueue } from "./useImportQueue";
@@ -112,6 +113,7 @@ export function ImportQueuePanel({ queue, floating = false }: { queue: ImportQue
     >
       {/* In the dialog, clear of its close button. */}
       <div className={cn("flex items-center gap-2", !floating && "pr-8")}>
+        <Bebert expression={importMood(items) ?? "idle"} size={48} className="-my-1" />
         <p className="flex-1 text-sm font-medium">
           Import · {finished}/{items.length} terminé{finished !== 1 ? "s" : ""}
         </p>
