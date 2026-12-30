@@ -24,7 +24,7 @@ async function main() {
 
   // The journal files of the replaced database, if any, would be replayed on the restored one.
   await mkdir(path.dirname(DATABASE_PATH), { recursive: true });
-  await Promise.all(["", "-wal", "-shm"].map((suffix) => rm(DATABASE_PATH + suffix, { force: true })));
+  await Promise.all(["", "-journal", "-wal", "-shm"].map((suffix) => rm(DATABASE_PATH + suffix, { force: true })));
   await copyFile(path.join(directory, "bebertai.db"), DATABASE_PATH);
   console.log(`Base restaurée : ${DATABASE_PATH}`);
 

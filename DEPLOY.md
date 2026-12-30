@@ -77,28 +77,53 @@ La migration `20261230120000_instance_config` garde les fournisseurs et le pipel
 supprime ceux des autres utilisateurs et passe en « à réindexer » leurs documents dont l'embedding différait. Elle
 n'est **pas transactionnelle** (SQLite) : un échec au milieu laisse une base à moitié migrée, qu'on ne peut pas rejouer.
 
-Avant :
+Dans cet ordre, la mise à jour se fait ainsi (au lieu de la procédure ci-dessus) :
 
 ```sh
-# Rien ne doit être en cours : 0 document PENDING/PROCESSING, aucun import de paquet en file ou en cours.
-docker compose exec app node -e '
-  const db = new (require("better-sqlite3"))("/app/data/database/bebertai.db", { readonly: true });
-  console.table(db.prepare("SELECT userId, indexingStatus, count(*) n FROM Document GROUP BY 1,2").all());
-  console.table(db.prepare("SELECT count(*) imports FROM BundleJob WHERE kind = ? AND status IN (?, ?)").all("IMPORT", "QUEUED", "RUNNING"));'
+git fetch --tags
+git checkout v0.4.0
+docker compose build              # pendant que l'ancienne version sert encore
+docker compose stop caddy         # plus d'accès des utilisateurs : plus rien ne s'écrit
+
+# Contrôle « Avant », gardé dans un fichier. Rien ne doit être en cours : aucun document PENDING/PROCESSING
+# (sinon attendre que le worker finisse et relancer), 0 import de paquet.
+CHECK='const db = new (require("better-sqlite3"))("/app/data/database/bebertai.db", { readonly: true });
+console.table(db.prepare("SELECT userId, indexingStatus, count(*) n FROM Document GROUP BY 1,2").all());
+console.table(db.prepare("SELECT count(*) imports FROM BundleJob WHERE kind = ? AND status IN (?, ?)").all("IMPORT", "QUEUED", "RUNNING"));'
+docker compose exec -T backup node -e "$CHECK" | tee avant-0.4.0.txt
+
 # Une sauvegarde à part, hors de la rotation nocturne (qui ne touche qu'aux dossiers datés de ./backups).
 docker compose exec -e BACKUP_PATH=/app/backups/avant-0.4.0 backup npm run backup
-git pull
+ls backups/avant-0.4.0            # noter le dossier <date> créé
+
+docker compose up -d              # la migration passe au démarrage de l'app
+docker compose ps                 # l'app « healthy »
+```
+
+Contrôle « Après », comparé à celui d'avant :
+
+```sh
+docker compose exec -T backup node -e "$CHECK" | tee apres-0.4.0.txt
+diff avant-0.4.0.txt apres-0.4.0.txt
+docker compose logs app | grep -i "vecteurs périmés"    # aucune ligne attendue
+```
+
+Le total de documents est inchangé, l'administrateur garde ses documents PROCESSED, et seuls les PROCESSED des autres
+utilisateurs dont l'embedding différait sont passés en NEEDREINDEX. La réindexation se lance ensuite depuis
+Administration > Indexation.
+
+**Si la migration échoue** (l'app redémarre en boucle, `docker compose logs app` montre l'erreur), restaurer la
+sauvegarde et revenir à la version précédente **avant** de redémarrer, sinon la migration est relancée :
+
+```sh
+docker compose stop caddy app worker backup
+docker compose up -d qdrant
+docker compose run --rm --no-deps backup npx tsx scripts/restore.ts /app/backups/avant-0.4.0/<date>
+git checkout v0.3.3               # le tag qui était en production
 docker compose up -d --build
 ```
 
-Après : relancer la première requête. L'administrateur doit garder ses documents PROCESSED, les documents des autres
-utilisateurs dont l'embedding différait sont en NEEDREINDEX, le total est inchangé. Dans `docker compose logs app`,
-aucune erreur « Suppression des vecteurs périmés impossible ». La réindexation se lance ensuite depuis Administration >
-Indexation.
-
-**Si la migration échoue** (l'app redémarre en boucle, `docker compose logs app` montre l'erreur) : restaurer la
-sauvegarde `avant-0.4.0` (voir 5, avec le dossier `/app/backups/avant-0.4.0/<date>`), corriger la cause, puis
-relancer. **Ne jamais utiliser `prisma migrate resolve`** : la migration déjà à moitié appliquée échouerait au rejeu
+**Ne jamais utiliser `prisma migrate resolve`** : la migration déjà à moitié appliquée échouerait au rejeu
 (`no such column: u.userId`).
 
 ## 4. Sauvegardes
