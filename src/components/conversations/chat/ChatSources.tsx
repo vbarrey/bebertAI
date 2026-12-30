@@ -6,7 +6,7 @@ import { FileText } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
-import { Markdown } from "@/components/ui/markdown";
+import { Markdown, SafeLink } from "@/components/ui/markdown";
 import { citedSource, linkCitations } from "@/lib/ai/chat/citations";
 import type { ChatSource } from "@/lib/ai/types";
 
@@ -58,13 +58,7 @@ export function AnswerMarkdown({ content, sources = [] }: { content: string; sou
           const number = citedSource(href);
           const source = number ? sources[number - 1] : undefined;
 
-          if (!number || !source) {
-            return (
-              <a href={href} target="_blank" rel="noopener noreferrer" className="font-medium underline underline-offset-4 hover:text-primary">
-                {children}
-              </a>
-            );
-          }
+          if (!number || !source) return <SafeLink href={href}>{children}</SafeLink>;
 
           const isMark = String(children) === String(number);
 
