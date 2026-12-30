@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ChevronRight, Files, FolderOpen, FolderPlus, LogOut, Settings, Shield, SquarePen } from "lucide-react";
+import { ChevronRight, Files, FolderOpen, FolderPlus, LogOut, Shield, SquarePen, UserRound } from "lucide-react";
 
 import { createConversation } from "@/lib/mutations/conversation";
 import { createProject } from "@/lib/mutations/projects";
@@ -169,8 +169,8 @@ export function SidebarNav({ tree, user, onNavigate }: SidebarNavProps) {
         )}
 
         <Link href="/settings" onClick={onNavigate} className={cn(rowClassName(pathname.startsWith("/settings")), "gap-2 px-2 py-1.5 text-sm")}>
-          <Settings className="size-4 shrink-0" />
-          Réglages
+          <UserRound className="size-4 shrink-0" />
+          Mon compte
         </Link>
 
         <button type="button" onClick={theme.cycle} className={cn(rowClassName(false), "w-full gap-2 px-2 py-1.5 text-sm")}>
