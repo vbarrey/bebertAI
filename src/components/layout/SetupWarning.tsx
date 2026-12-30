@@ -20,7 +20,7 @@ export function SetupWarning({ status }: { status: SetupStatus }) {
             {status.embedding && <p>Indexation et recherche indisponibles : {status.embedding}</p>}
           </>
         )}
-        <Link href={noProvider ? "/settings/provider" : "/settings/pipeline"} className="font-medium underline underline-offset-4">
+        <Link href={noProvider ? "/admin/fournisseurs" : "/admin/pipeline"} className="font-medium underline underline-offset-4">
           {noProvider ? "Ajouter un fournisseur" : "Configurer le pipeline"}
         </Link>
       </div>

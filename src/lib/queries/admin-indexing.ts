@@ -26,6 +26,11 @@ export const FAILED_DOCUMENTS_WHERE: Prisma.DocumentWhereInput = {
 
 const JOB_LIMIT = 100;
 
+/** Every user's documents an extraction, chunking or embedding change sends back to indexing. */
+export function countIndexedDocuments(): Promise<number> {
+  return prisma.document.count({ where: { indexingStatus: { in: [IndexingStatus.PROCESSED, IndexingStatus.NEEDREINDEX] } } });
+}
+
 /** The number of documents in each indexing status, and the latest indexing jobs with their document and owner. */
 export async function getIndexingOverview(): Promise<IndexingOverview> {
   const [groups, jobs] = await Promise.all([

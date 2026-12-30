@@ -117,8 +117,9 @@ describe("admin indexing overview: every user's documents and jobs", () => {
 describe("admin indexing: admins only", () => {
   it("every /admin page and layout starts with requireAdmin", () => {
     const files = readdirSync("src/app/(app)/admin", { recursive: true, encoding: "utf8" }).filter((file) => file.endsWith(".tsx"));
-    // The first statement of the default export's body, nothing awaited before it (the props type may hold braces).
-    const startsWithCheck = /export default async function(?:(?!await)[\s\S])*?\)\s*\{\r?\n\s*await requireAdmin\(\);/;
+    // The first statement of the default export's body, nothing awaited before it (the props type may hold braces);
+    // the admin returned may be kept.
+    const startsWithCheck = /export default async function(?:(?!await)[\s\S])*?\)\s*\{\r?\n\s*(?:const \w+ = )?await requireAdmin\(\);/;
 
     assert.ok(files.length >= 3);
     assert.deepEqual(files.filter((file) => !startsWithCheck.test(readFileSync(path.join("src/app/(app)/admin", file), "utf8"))), []);

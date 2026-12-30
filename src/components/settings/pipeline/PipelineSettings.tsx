@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   Brackets,
   FileDown,
@@ -57,9 +58,12 @@ type Props = {
   generationProviders: readonly Provider[];
   embeddingProviders: readonly Provider[];
   ocrLanguages: readonly string[];
+  // Documents of every user to index again after an extraction, chunking or embedding change.
+  indexedDocuments: number;
 };
 
-export function PipelineSettings({ initialConfig, generationProviders, embeddingProviders, ocrLanguages }: Props) {
+export function PipelineSettings({ initialConfig, generationProviders, embeddingProviders, ocrLanguages, indexedDocuments }: Props) {
+  const router = useRouter();
   const [parameters, setParameters] = useState(initialConfig.parameters);
 
   const [expandedCardId, setExpandedCardId] = useState<string | null>(null);
@@ -78,7 +82,9 @@ export function PipelineSettings({ initialConfig, generationProviders, embedding
       [step]: values,
     } as PipelineParameters;
 
-    if (requiresReindex(parameters, nextParameters)) {
+    const reindex = requiresReindex(parameters, nextParameters);
+
+    if (reindex) {
       const confirmed = await new Promise<boolean>((resolve) => setConfirmReindex(() => resolve));
       setConfirmReindex(null);
 
@@ -95,13 +101,18 @@ export function PipelineSettings({ initialConfig, generationProviders, embedding
     }
 
     setParameters(result.parameters);
+
+    // Nothing is indexed again on its own: the admin starts it from the indexing page.
+    if (reindex) {
+      router.push("/admin/indexation");
+    }
   }
 
   // Shown under the forms of the steps listed in REINDEX_STEPS.
   const reindexNotice = (
-    <p className="flex items-start gap-2 rounded-md border border-orange-200 bg-orange-50 p-3 text-sm text-orange-700 dark:border-orange-900 dark:bg-orange-950 dark:text-orange-300">
+    <p className="flex items-start gap-2 rounded-md border border-signal bg-signal/15 p-3 text-sm">
       <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
-      Modifier les paramètres de cette étape nécessite de réindexer tous les documents.
+      Modifier les paramètres de cette étape nécessite de réindexer les documents de tous les utilisateurs.
     </p>
   );
 
@@ -300,7 +311,7 @@ export function PipelineSettings({ initialConfig, generationProviders, embedding
       >
         <AlertDialogContent size="sm">
           <AlertDialogHeader>
-            <AlertDialogMedia className="bg-orange-100 text-orange-600 dark:bg-orange-950 dark:text-orange-400">
+            <AlertDialogMedia className="bg-signal text-signal-foreground">
               <TriangleAlert />
             </AlertDialogMedia>
 
@@ -309,8 +320,10 @@ export function PipelineSettings({ initialConfig, generationProviders, embedding
             </AlertDialogTitle>
 
             <AlertDialogDescription>
-              Les documents indexés passeront « À réindexer » et ne seront plus utilisés
-              par le chat avant leur réindexation.
+              Ce changement supprime les vecteurs de tous les utilisateurs : leurs documents
+              indexés ({indexedDocuments}) devront être relus et réindexés,
+              et ne seront plus utilisés par le chat d&apos;ici là. La réindexation se lance ensuite
+              depuis la page Indexation.
             </AlertDialogDescription>
           </AlertDialogHeader>
 

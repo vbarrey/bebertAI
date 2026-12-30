@@ -9,7 +9,7 @@ import { createInvitation } from "@/lib/invitations";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/session";
 
-const USERS_PATH = "/settings/utilisateurs";
+const USERS_PATH = "/admin/utilisateurs";
 
 const InvitationSchema = z.object({
   email: z.email("Adresse email invalide."),

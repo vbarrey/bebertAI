@@ -103,7 +103,7 @@ export async function createApiKeyProvider(
     console.error("Provider model synchronization failed:", error);
     return { error: `Fournisseur créé, mais ses modèles n'ont pas pu être synchronisés : ${errorMessage(error)}. Réessayez avec « Synchroniser ».` };
   } finally {
-    revalidatePath("/settings", "layout");
+    revalidatePath("/admin", "layout");
   }
 }
 
@@ -127,7 +127,7 @@ export async function synchronizeProviderModels(providerId: string): Promise<{ e
     return { error: error instanceof Error ? userErrorMessage(error) : "Synchronisation impossible." };
   }
 
-  revalidatePath("/settings", "layout");
+  revalidatePath("/admin", "layout");
 }
 
 /**

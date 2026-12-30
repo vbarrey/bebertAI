@@ -102,7 +102,7 @@ export function ApiKeyProviderForm({
             rows={2}
           />
 
-          <FieldDescription>Facultatif : pour distinguer vos fournisseurs entre eux.</FieldDescription>
+          <FieldDescription>Facultatif : pour distinguer les fournisseurs de l&apos;instance entre eux.</FieldDescription>
         </Field>
 
 

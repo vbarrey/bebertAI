@@ -115,7 +115,7 @@ export function BundleImportDialog({ open, onOpenChange }: Props) {
                         onChange={(event) => setFile(event.target.files?.[0] ?? null)}
                     />
                     <FieldDescription>
-                        Votre modèle d&apos;embedding (Réglages &gt; Pipeline) doit être celui de l&apos;export, ou un
+                        Le modèle d&apos;embedding de l&apos;instance doit être celui de l&apos;export, ou un
                         équivalent : c&apos;est vérifié avant d&apos;importer quoi que ce soit.
                     </FieldDescription>
                 </Field>

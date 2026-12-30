@@ -12,11 +12,9 @@ import { ModelListItem, capabilityLabels } from "./model-list-item";
 
 type ModelListProps = {
   models: Model[];
-  // False: the models are shown without their controls.
-  manageable: boolean;
 };
 
-export function ModelList({ models, manageable }: ModelListProps) {
+export function ModelList({ models }: ModelListProps) {
   const [expandedModelId, setExpandedModelId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [capabilities, setCapabilities] = useState<Capability[]>([]);
@@ -110,7 +108,6 @@ export function ModelList({ models, manageable }: ModelListProps) {
             <ModelListItem
               key={model.id}
               model={model}
-              manageable={manageable}
               expanded={expandedModelId === model.id}
               onExpandedChange={(expanded) => {
                 setExpandedModelId(expanded ? model.id : null);

@@ -47,6 +47,6 @@ export class OllamaCloudProvider implements AIProviderClient {
 
   // Ollama Cloud has no embedding model (none listed by /api/tags).
   async embed(input: EmbedRequest): Promise<Embedding[]> {
-    throw new OllamaError(`Ollama Cloud ne propose pas de modèle d'embedding (${input.model}). Choisissez Voyage AI ou Google Gemini pour l'embedding dans Réglages > Pipeline.`);
+    throw new OllamaError(`Ollama Cloud ne propose pas de modèle d'embedding (${input.model}). L'administrateur doit choisir Voyage AI ou Google Gemini pour l'embedding (Administration > Pipeline).`);
   }
 }

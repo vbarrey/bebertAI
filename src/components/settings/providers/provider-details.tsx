@@ -72,22 +72,18 @@ export function ProviderDetails({ provider }: ProviderDetailsProps) {
             <ProviderSourceIcon source={provider.source} className="[&_svg]:size-5" />
           </h1>
 
-          {provider.manageable && (
-            <ProviderInfoDialog provider={provider}>
-              <Button variant="outline" size="sm">
-                <Pencil className="size-3.5" />
-                Modifier
-              </Button>
-            </ProviderInfoDialog>
-          )}
+          <ProviderInfoDialog provider={provider}>
+            <Button variant="outline" size="sm">
+              <Pencil className="size-3.5" />
+              Modifier
+            </Button>
+          </ProviderInfoDialog>
         </div>
 
         {provider.description && <p className="mt-1 whitespace-pre-line text-sm">{provider.description}</p>}
 
         <p className="mt-1 text-sm text-muted-foreground">
-          {provider.manageable
-            ? "Configuration du fournisseur et des modèles disponibles."
-            : "Fournisseur partagé par tous les utilisateurs : ses modèles sont gérés par l'administrateur."}
+          Configuration du fournisseur et des modèles disponibles.
         </p>
       </header>
 
@@ -109,7 +105,6 @@ export function ProviderDetails({ provider }: ProviderDetailsProps) {
                 <Switch
                   checked={enabled}
                   onCheckedChange={handleEnableSwitchChange}
-                  disabled={!provider.manageable}
                 />
               </div>
             </CardHeader>
@@ -129,16 +124,14 @@ export function ProviderDetails({ provider }: ProviderDetailsProps) {
             </p>
           </div>
 
-          {provider.manageable && (
-            <Button variant="outline" size="lg" onClick={refreshProviderModels} disabled={isRefreshing}>
-              <RefreshSpinnerCustom isRefreshing={isRefreshing} />
-              Synchroniser
-            </Button>
-          )}
+          <Button variant="outline" size="lg" onClick={refreshProviderModels} disabled={isRefreshing}>
+            <RefreshSpinnerCustom isRefreshing={isRefreshing} />
+            Synchroniser
+          </Button>
         </div>
 
         <div className="mt-4">
-          <ModelList models={provider.models ?? []} manageable={!!provider.manageable} />
+          <ModelList models={provider.models ?? []} />
         </div>
       </section>
     </div>

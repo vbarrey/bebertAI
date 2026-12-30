@@ -3,6 +3,7 @@ import { connection } from "next/server";
 
 import { PipelineSettings } from "@/components/settings/pipeline/PipelineSettings";
 import { getPipelineConfig } from "@/lib/pipeline/runtime";
+import { countIndexedDocuments } from "@/lib/queries/admin-indexing";
 import { getEnableProvidersWithModels } from "@/lib/queries/aiProvider";
 import { listInstalledOcrLanguages } from "@/lib/rag/indexing/ocr";
 import { requireAdmin } from "@/lib/session";
@@ -15,7 +16,7 @@ export default async function PipelineSettingsPage() {
   // Rendered per request: installed OCR languages can change without a rebuild.
   await connection();
 
-  const [pipelineConfig, generationProviders, embeddingProviders, ocrLanguages] = await Promise.all([
+  const [pipelineConfig, generationProviders, embeddingProviders, ocrLanguages, indexedDocuments] = await Promise.all([
     getPipelineConfig(),
     // Like the chat model selector: the disabled providers and models are not offered, and each step only offers
     // the models able to do it.
@@ -23,6 +24,7 @@ export default async function PipelineSettingsPage() {
     getEnableProvidersWithModels("EMBEDDING"),
     // No Tesseract: the form says so instead of failing the page.
     listInstalledOcrLanguages().catch(() => []),
+    countIndexedDocuments(),
   ]);
 
   return (
@@ -31,6 +33,7 @@ export default async function PipelineSettingsPage() {
       generationProviders={generationProviders}
       embeddingProviders={embeddingProviders}
       ocrLanguages={ocrLanguages}
+      indexedDocuments={indexedDocuments}
     />
   );
 }

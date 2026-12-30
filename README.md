@@ -2,7 +2,7 @@
 
 Bebert AI est une application desktop personnelle destinée à centraliser et exploiter une documentation technique à l’aide de l’IA.
 
-L’objectif est de regrouper des documents (PDF, TXT, DOCX, etc.), de les indexer automatiquement et de dialoguer avec un modèle de langage en s’appuyant sur un moteur RAG. Les modèles viennent de fournisseurs d’IA externes que chaque utilisateur ajoute avec sa clé API : Anthropic ou Ollama Cloud pour la génération, Voyage AI, Google Gemini ou DeepInfra pour l’embedding. Sur une machine avec Ollama, le fournisseur « Ollama local » indexe gratuitement, et l’export `.bebert` transfère ensuite le résultat vers une autre instance sans rien réindexer.
+L’objectif est de regrouper des documents (PDF, TXT, DOCX, etc.), de les indexer automatiquement et de dialoguer avec un modèle de langage en s’appuyant sur un moteur RAG. Les modèles viennent de fournisseurs d’IA externes qu’un administrateur ajoute pour toute l’instance avec leur clé API : Anthropic ou Ollama Cloud pour la génération, Voyage AI, Google Gemini ou DeepInfra pour l’embedding. Sur une machine avec Ollama, le fournisseur « Ollama local » indexe gratuitement, et l’export `.bebert` transfère ensuite le résultat vers une autre instance sans rien réindexer.
 
 Documents, base et vecteurs restent sur le serveur de l’application, avec une interface simple destinée à un usage quotidien et une configuration avancée séparée.
 
@@ -30,7 +30,7 @@ Documents, base et vecteurs restent sur le serveur de l’application, avec une 
 
 ## Architecture
 
-Bebert AI repose sur une application Next.js qui orchestre l’interface, les API et la logique métier. Prisma et SQLite assurent la persistance des données, Qdrant stocke les vecteurs et les modèles viennent des fournisseurs que chaque utilisateur ajoute avec sa clé API (Anthropic, Ollama Cloud, Voyage AI, Google Gemini).
+Bebert AI repose sur une application Next.js qui orchestre l’interface, les API et la logique métier. Prisma et SQLite assurent la persistance des données, Qdrant stocke les vecteurs et les modèles viennent des fournisseurs de l’instance, ajoutés par un administrateur avec leur clé API (Anthropic, Ollama Cloud, Voyage AI, Google Gemini).
 
 L’indexation documentaire est exécutée en arrière-plan par un worker BullMQ connecté à Redis.
 
@@ -101,7 +101,7 @@ Les services Redis et Qdrant peuvent être exécutés localement ou via Docker.
 
 ### OCR (optionnel)
 
-L’OCR (activable dans Réglages > Pipeline > Extraction) appelle deux exécutables qui doivent être dans le `PATH` du worker :
+L’OCR (activable dans Administration > Pipeline > Extraction) appelle deux exécutables qui doivent être dans le `PATH` du worker :
 
 - `tesseract` avec les données des langues utilisées (`fra`, `eng`, `deu`, `rus`)
 - `pdftoppm` (Poppler)
@@ -185,9 +185,9 @@ Les tests utilisant le vrai moteur OCR sont ignorés si `tesseract` ou `pdftoppm
 docker compose up -d --build
 ```
 
-À sa première connexion, chaque utilisateur arrive sur la page de bienvenue (`/bienvenue`) : il y ajoute ses fournisseurs avec leur clé API (Anthropic ou Ollama Cloud pour la génération, Voyage AI ou Google Gemini pour l’embedding) et choisit ses modèles de génération et d’embedding, aucun n’étant réglé par défaut. Il peut remettre cette étape à plus tard et la faire ensuite dans Réglages > Fournisseurs et Réglages > Pipeline.
+Fournisseurs, modèles et pipeline sont communs à toute l’instance et réservés aux administrateurs : un administrateur ajoute les fournisseurs avec leur clé API (Anthropic ou Ollama Cloud pour la génération, Voyage AI ou Google Gemini pour l’embedding) dans Administration > Fournisseurs et modèles, puis choisit les modèles de génération et d’embedding dans Administration > Pipeline, aucun n’étant réglé par défaut. Tant que ce n’est pas fait, un bandeau le rappelle aux administrateurs ; les utilisateurs n’ont rien à configurer.
 
-L’application est servie par Caddy en HTTPS sur `DOMAIN` : `https://localhost` par défaut, avec un certificat local que le navigateur signale à la première visite. Elle se configure ensuite dans Réglages > Pipeline. La base et les documents sont dans le volume `data`, séparé du dossier `data/` local.
+L’application est servie par Caddy en HTTPS sur `DOMAIN` : `https://localhost` par défaut, avec un certificat local que le navigateur signale à la première visite. Elle se configure ensuite dans Administration > Fournisseurs et modèles puis Administration > Pipeline. La base et les documents sont dans le volume `data`, séparé du dossier `data/` local.
 
 Pour un serveur exposé sur Internet (domaine, secrets, premier administrateur, sauvegardes, restauration, mises à jour) : voir [DEPLOY.md](DEPLOY.md).
 
@@ -294,7 +294,7 @@ Tant que l’application Google est en mode Test, Google invalide la connexion a
 - Indexation BullMQ
 - Progression SSE
 - Retrieval documentaire
-- Chat avec génération par les fournisseurs de chaque utilisateur
+- Chat avec génération par les fournisseurs de l’instance
 - Configuration du pipeline
 - Export / import `.bebert` et fournisseurs Ollama local et DeepInfra
 

@@ -70,7 +70,7 @@ export function ProviderCarousel({
               <div
                 className={cn(
                   "size-2 shrink-0 rounded-full",
-                  provider.enabled ? "bg-green-500" : "bg-muted-foreground/30",
+                  provider.enabled ? "bg-success" : "bg-muted-foreground/30",
                 )}
               />
             </button>
