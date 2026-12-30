@@ -14,6 +14,7 @@ import { buildHybridQuery } from "@/lib/rag/retrieval/hybrid-query";
 import { translateQuery } from "@/lib/rag/retrieval/query-translator";
 import type { PipelineParameters } from "@/lib/pipeline/parameters";
 import { getPipelineProvider } from "@/lib/pipeline/config";
+import { rerankChunks } from "@/lib/rag/retrieval/rerank";
 
 import {
     loadPipelineParameters,
@@ -38,7 +39,7 @@ const withHybrid = (retrieval: Retrieval, hybrid: Partial<Retrieval["hybrid"]>):
  * The settings compared, each one a change of the retrieval parameters saved in the settings page.
  * Edit this list to test other values.
  */
-const SETTINGS: { name: string; change: (retrieval: Retrieval) => Retrieval }[] = [
+const SETTINGS: { name: string; change: (retrieval: Retrieval) => Retrieval; rerank?: string }[] = [
     { name: "réglages enregistrés", change: (retrieval) => retrieval },
     { name: "sémantique seule", change: (retrieval) => ({ ...retrieval, hybrid: { ...retrieval.hybrid, enabled: false } }) },
     ...[0.55, 0.45, 0.35].map((scoreThreshold) => ({
@@ -49,6 +50,9 @@ const SETTINGS: { name: string; change: (retrieval: Retrieval) => Retrieval }[] 
         name: `hybride, poids lexical ${sparseWeight}`,
         change: (retrieval: Retrieval) => withHybrid(retrieval, { sparseWeight }),
     })),
+    // The saved settings, then a reranker of the Voyage provider reorders its candidates. It reads each chunk alone,
+    // where the chat gives it the neighbours too: a slightly cautious measure.
+    ...["rerank-2.5-lite", "rerank-2.5"].map((rerank) => ({ name: `réglages + ${rerank}`, change: (retrieval: Retrieval) => retrieval, rerank })),
 ];
 
 type Score = {
@@ -113,7 +117,8 @@ async function measure(
     retrieval: Retrieval,
     parameters: PipelineParameters,
     prepared: PreparedCache,
-    chunkById: Map<string, { documentId: string; pageNumber: number | null }>,
+    chunkById: Map<string, { documentId: string; pageNumber: number | null; text: string }>,
+    rerank?: Retrieval["rerank"],
 ): Promise<Score> {
     const score: Score = { pageFound: 0, documentFound: 0, reciprocalRanks: 0, crossLanguageFound: 0, crossLanguageTotal: 0, results: 0 };
 
@@ -125,12 +130,14 @@ async function measure(
             vector,
             query: question,
             translations,
-            retrieval,
+            // With a reranker: its candidates, of which it keeps topK, as in the chat.
+            retrieval: rerank ? { ...retrieval, topK: Math.max(rerank.candidates, retrieval.topK) } : retrieval,
             sparse: parameters.embedding.sparse,
             chunkSize: parameters.chunking.chunkSize,
         }));
 
-        const results = points.map((point) => chunkById.get((point.payload as { chunkId: string }).chunkId));
+        const found = points.flatMap((point) => chunkById.get((point.payload as { chunkId: string }).chunkId) ?? []);
+        const results = rerank ? await rerankChunks(question, found, rerank, retrieval.topK) : found;
         const rank = results.findIndex((chunk) => chunk?.documentId === item.documentId && chunk.pageNumber === item.pageNumber);
         const crossLanguage = item.language === "english" || item.language === "russian";
 
@@ -145,6 +152,13 @@ async function measure(
     return score;
 }
 
+// The instance's Voyage provider, for the reranker rows.
+let voyageId: string | undefined;
+async function voyageProviderId() {
+    voyageId ??= (await prisma.aIProvider.findFirstOrThrow({ where: { type: "VOYAGE" }, select: { id: true } })).id;
+    return voyageId;
+}
+
 const percent = (part: number, total: number) => `${Math.round((part / total) * 100)} %`.padStart(6);
 
 async function main() {
@@ -157,7 +171,7 @@ async function main() {
     const parameters = await loadPipelineParameters();
     const prepared = await prepareQuestions(items, parameters);
     // Results point to chunk ids: the page they are on comes from the database.
-    const chunkById = new Map((await prisma.chunk.findMany({ select: { id: true, documentId: true, pageNumber: true } }))
+    const chunkById = new Map((await prisma.chunk.findMany({ select: { id: true, documentId: true, pageNumber: true, text: true } }))
         .map(({ id, ...chunk }) => [id, chunk]));
 
     console.log(`${items.length} passages, top ${parameters.retrieval.topK}, embedding ${prepared.embeddingModel}, traduction ${prepared.translationModel}`);
@@ -167,7 +181,9 @@ async function main() {
         console.log(`${"réglage".padEnd(34)}  page  document   MRR   autre langue  résultats`);
 
         for (const setting of SETTINGS) {
-            const score = await measure(items, style, setting.change(parameters.retrieval), parameters, prepared, chunkById);
+            const retrieval = setting.change(parameters.retrieval);
+            const rerank = setting.rerank ? { ...retrieval.rerank, providerId: await voyageProviderId(), modelName: setting.rerank } : undefined;
+            const score = await measure(items, style, retrieval, parameters, prepared, chunkById, rerank);
 
             console.log([
                 setting.name.padEnd(34),
