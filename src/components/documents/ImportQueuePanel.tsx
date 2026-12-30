@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import dynamic from "next/dynamic";
 import { AlertCircle, Check, ChevronDown, ChevronUp, CircleDashed, MinusCircle, TriangleAlert } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -10,10 +11,16 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Spinner } from "@/components/ui/spinner";
 import { TruncatedText } from "@/components/ui/truncated-text";
 import { cn } from "@/lib/utils";
-import type { ConflictRule } from "@/lib/documents/import-queue";
+import { importMood, type ConflictRule } from "@/lib/documents/import-queue";
 
 import { IndexingProgress } from "./DocumentStatusBadge";
 import { isFinished, isPending, type ImportItem, type ImportQueue } from "./useImportQueue";
+
+// Loaded with the panel, shown only during an import: not in the page's first load. The same room while it loads.
+const Bebert = dynamic(() => import("@/components/brand/Bebert").then((module) => module.Bebert), {
+  ssr: false,
+  loading: () => <div className="-my-1 size-12 shrink-0" />,
+});
 
 function stepLabel(item: ImportItem): string {
   switch (item.step) {
@@ -112,6 +119,7 @@ export function ImportQueuePanel({ queue, floating = false }: { queue: ImportQue
     >
       {/* In the dialog, clear of its close button. */}
       <div className={cn("flex items-center gap-2", !floating && "pr-8")}>
+        <Bebert expression={importMood(items) ?? "idle"} size={48} className="-my-1" />
         <p className="flex-1 text-sm font-medium">
           Import · {finished}/{items.length} terminé{finished !== 1 ? "s" : ""}
         </p>

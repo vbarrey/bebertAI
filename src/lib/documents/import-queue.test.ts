@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { formatSize, isQueueDuplicate, nextToStart } from "./import-queue";
+import { formatSize, importMood, isQueueDuplicate, nextToStart } from "./import-queue";
 
 describe("import queue", () => {
   it("starts queued items up to the free slots, a conflict holding none", () => {
@@ -34,5 +34,13 @@ describe("import queue", () => {
   it("formats sizes in French", () => {
     assert.equal(formatSize(84.3 * 1024 * 1024), "84,3 Mo");
     assert.equal(formatSize(512 * 1024), "512 Ko");
+  });
+
+  it("gives Bebert's mood: reading while a file is under way, then happy, or a shrug after a failure", () => {
+    assert.equal(importMood([]), null);
+    assert.equal(importMood([{ step: "done" }, { step: "conflict" }]), "reading");
+    assert.equal(importMood([{ step: "error" }, { step: "indexing" }]), "reading");
+    assert.equal(importMood([{ step: "done" }, { step: "skipped" }]), "happy");
+    assert.equal(importMood([{ step: "done" }, { step: "error" }]), "shrug");
   });
 });

@@ -40,6 +40,19 @@ export function isQueueDuplicate(
   );
 }
 
+/** Bebert over the import: reads while a file is under way, then glad, or shrugs when one failed. */
+export function importMood(items: { step: ImportStep }[]): "reading" | "happy" | "shrug" | null {
+  if (items.length === 0) {
+    return null;
+  }
+
+  if (items.some((item) => !["done", "skipped", "error"].includes(item.step))) {
+    return "reading";
+  }
+
+  return items.some((item) => item.step === "error") ? "shrug" : "happy";
+}
+
 const sizeFormat = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 1 });
 
 export function formatSize(bytes: number): string {
