@@ -1,12 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import Image from "next/image";
 import Link from "next/link";
 import { Menu, SquarePen } from "lucide-react";
 
 import { createConversation } from "@/lib/mutations/conversation";
 import type { SidebarTree } from "@/lib/queries/conversation";
+import { Bebert } from "@/components/brand/Bebert";
 import { Button } from "@/components/ui/button";
 import { Logotype } from "@/components/ui/logotype";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -28,7 +28,7 @@ export function MobileHeader({ tree, user }: MobileHeaderProps) {
         aria-label="Bebert AI"
         className="flex items-center gap-2 text-lg"
       >
-        <Image src="/logo.png" alt="" width={24} height={24} className="size-6" />
+        <Bebert size={24} />
         <Logotype />
       </Link>
 

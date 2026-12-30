@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { motion, cubicBezier } from "motion/react";
@@ -10,6 +9,7 @@ import { ChevronsLeft, Files, FolderPlus, LogOut, Shield, SquarePen, UserRound }
 import { createConversation } from "@/lib/mutations/conversation";
 import { createProject } from "@/lib/mutations/projects";
 import type { SidebarTree } from "@/lib/queries/conversation";
+import { Bebert } from "@/components/brand/Bebert";
 import { Button } from "@/components/ui/button";
 import { Logotype } from "@/components/ui/logotype";
 import { cn } from "@/lib/utils";
@@ -48,7 +48,7 @@ export function MainSidebar({ tree, user }: MainSidebarProps) {
       <div className={cn("flex h-14 shrink-0 items-center border-b px-3", collapsed ? "justify-center" : "justify-between")}>
         {!collapsed && (
           <Link href="/" aria-label="Bebert AI" className="flex min-w-0 items-center gap-2 text-lg">
-            <Image src="/logo.png" alt="" width={24} height={24} className="size-6 shrink-0" />
+            <Bebert size={24} />
             <Logotype />
           </Link>
         )}
@@ -67,6 +67,10 @@ export function MainSidebar({ tree, user }: MainSidebarProps) {
       {collapsed ? (
         // Collapsed: the actions and pages as icons, the lists hidden.
         <div className="flex flex-1 flex-col items-center gap-1 py-2">
+          <Link href="/" aria-label="Bebert AI" title="Bebert AI" className="mb-1 flex size-9 items-center justify-center">
+            <Bebert size={28} />
+          </Link>
+
           <form action={createConversation}>
             <Button size="icon" aria-label="Nouvelle conversation" title="Nouvelle conversation">
               <SquarePen />
