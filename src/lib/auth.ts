@@ -3,6 +3,7 @@ import "server-only";
 
 import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
+import { APIError } from "better-auth/api";
 import { nextCookies } from "better-auth/next-js";
 import { admin } from "better-auth/plugins";
 
@@ -29,6 +30,19 @@ export const auth = betterAuth({
         subject: "Réinitialisation de votre mot de passe",
         text: `Pour choisir un nouveau mot de passe, ouvrez ce lien (valable 1 heure) :\n${url}`,
       });
+    },
+  },
+
+  // /update-user takes any body: a name left empty (or spaces only) or too long is refused here.
+  databaseHooks: {
+    user: {
+      update: {
+        before: async (user) => {
+          if ("name" in user && (typeof user.name !== "string" || !user.name.trim() || user.name.length > 100)) {
+            throw new APIError("BAD_REQUEST", { code: "INVALID_NAME", message: "Invalid name" });
+          }
+        },
+      },
     },
   },
 

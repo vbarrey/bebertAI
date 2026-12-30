@@ -34,6 +34,11 @@ export function ProfileCard({ name, email }: { name: string; email: string }) {
     event.preventDefault();
     const newName = String(new FormData(event.currentTarget).get("name")).trim();
 
+    if (!newName) {
+      setError("Le nom ne peut pas être vide.");
+      return;
+    }
+
     setPending(true);
     const { error } = await authClient.updateUser({ name: newName });
     setPending(false);
@@ -63,7 +68,7 @@ export function ProfileCard({ name, email }: { name: string; email: string }) {
             </Field>
             <Field>
               <FieldLabel htmlFor="email">Email</FieldLabel>
-              <Input id="email" value={email} readOnly disabled />
+              <Input id="email" value={email} readOnly />
             </Field>
             {error && <FieldError>{error}</FieldError>}
             <Button type="submit" disabled={pending} className="self-start">
@@ -162,7 +167,7 @@ export function AppearanceCard() {
         <CardTitle>Apparence</CardTitle>
       </CardHeader>
       <CardContent>
-        <div role="radiogroup" aria-label="Thème" className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-3 gap-2">
           {THEMES.map(({ value, label, Icon }) => {
             const selected = hydrated && theme === value;
 
@@ -170,8 +175,7 @@ export function AppearanceCard() {
               <Button
                 key={value}
                 type="button"
-                role="radio"
-                aria-checked={selected}
+                aria-pressed={selected}
                 variant="outline"
                 onClick={() => setTheme(value)}
                 className={cn(selected && "border-primary bg-accent")}
@@ -196,17 +200,16 @@ export function GoogleDriveCard() {
   useEffect(() => {
     fetch("/api/google-drive")
       .then(async (response) => {
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.error);
-        setConnection(data);
+        if (!response.ok) throw new Error();
+        setConnection(await response.json());
       })
-      .catch((error) => setError(error instanceof Error ? error.message : "Une erreur est survenue."));
+      .catch(() => setError("Impossible de lire la connexion Google Drive."));
   }, []);
 
   async function disconnect() {
-    const response = await fetch("/api/google-drive", { method: "DELETE" });
+    const response = await fetch("/api/google-drive", { method: "DELETE" }).catch(() => null);
 
-    if (!response.ok) {
+    if (!response?.ok) {
       setError("Impossible de déconnecter Google Drive.");
       return;
     }
