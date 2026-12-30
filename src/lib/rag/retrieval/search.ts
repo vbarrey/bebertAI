@@ -6,6 +6,7 @@ import { embeddingContextLength } from "@/lib/rag/embedding/embedder";
 import { usesLexicalSearch } from "./hybrid-query";
 import { translateQuery, untranslatedQuery } from "./query-translator";
 import { DocumentRetriever } from "./retriever";
+import { rerankChunks } from "./rerank";
 
 export type PipelineModel = { providerId: string; modelName: string };
 
@@ -53,15 +54,21 @@ export async function searchDocuments({
       : untranslatedQuery(normalized),
   ]);
 
+  const { rerank } = retrieval;
+  const reranked = Boolean(rerank.providerId && rerank.modelName);
+
   const chunks = await retriever.search(queryEmbedding, {
     query: normalized,
     translations,
-    retrieval,
+    // With a reranker: more candidates, of which it keeps topK.
+    retrieval: reranked ? { ...retrieval, topK: Math.max(rerank.candidates, retrieval.topK) } : retrieval,
     sparse: embedding.sparse,
     chunkSize: chunking.chunkSize,
     documentIds,
     collection: chunksCollection(userId),
   });
 
-  return buildExcerpts(chunks);
+  const excerpts = buildExcerpts(chunks);
+  // Excerpts rather than chunks: the reranker reads each result with its neighbours.
+  return reranked ? rerankChunks(normalized, excerpts, rerank, retrieval.topK) : excerpts;
 }

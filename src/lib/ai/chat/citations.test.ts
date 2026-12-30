@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { citedSource, linkCitations, stripCitations } from "./citations";
+import { citedSource, citedSources, linkCitations, stripCitations } from "./citations";
 
 describe("stripCitations", () => {
   it("drops the source numbers and keeps the links", () => {
@@ -39,5 +39,16 @@ describe("citedSource", () => {
     assert.equal(citedSource("#source-2"), 2);
     assert.equal(citedSource("https://example.com"), null);
     assert.equal(citedSource(undefined), null);
+  });
+});
+
+describe("citedSources", () => {
+  it("the sources cited by number or excerpt, once each, in order", () => {
+    assert.deepEqual(citedSources("A [3]. B [1][3]. Voir l'extrait 2.", 4), [1, 2, 3]);
+  });
+
+  it("nothing cited, or numbers beyond the sources, gives no source", () => {
+    assert.deepEqual(citedSources("Je n'ai rien trouvé dans vos documents.", 5), []);
+    assert.deepEqual(citedSources("Voir [7] et [2](https://example.com)", 3), []);
   });
 });

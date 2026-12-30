@@ -1,7 +1,7 @@
 /**
  * Compares the classic answer (first pass then one generation) with the agent answer (same first pass, then tools).
  *
- * Usage: npx tsx --conditions=react-server scripts/eval-retrieval/evaluate-agent.ts [--limit 20]
+ * Usage: npm run eval:agent -- [--limit 20] [--user email]
  *
  * (a) The precise questions of data/questions.json: source page among the cited sources, median time to the first
  *     token of the answer, tool calls per question. The agent should do no worse than the classic answer.
@@ -14,14 +14,14 @@
 import path from "node:path";
 
 import { AGENT_TOOLS, SourceRegistry, type AgentContext } from "@/lib/ai/agent/tools";
-import { MAX_TOOL_ROUNDS, runAgentLoop } from "@/lib/ai/agent/loop";
+import { runAgentLoop } from "@/lib/ai/agent/loop";
 import { agentMessages } from "@/lib/ai/agent/prompt";
-import { CITATION_PREFIX, linkCitations } from "@/lib/ai/chat/citations";
+import { citedSources } from "@/lib/ai/chat/citations";
 import { supportsToolCalling } from "@/lib/ai/tools";
 import { getPipelineProvider } from "@/lib/pipeline/config";
 import { DEFAULT_SYSTEM_PROMPT } from "@/lib/pipeline/default";
 import type { PipelineParameters } from "@/lib/pipeline/parameters";
-import { buildRagContext, type Excerpt } from "@/lib/rag/context";
+import { buildRagContext, withRagContext, type Excerpt } from "@/lib/rag/context";
 import { getSearchableDocumentIds } from "@/lib/rag/retrieval/document-scope";
 import { searchDocuments } from "@/lib/rag/retrieval/search";
 
@@ -66,7 +66,7 @@ async function answer(mode: Mode, question: string, context: AgentContext): Prom
         think: parameters.generation.think,
     };
     const systemPrompt = parameters.generation.systemPrompt.trim() || DEFAULT_SYSTEM_PROMPT;
-    const ragContext = buildRagContext(first);
+    const ragContext = buildRagContext(firstPass);
 
     let text = "";
     let firstTokenMs: number | null = null;
@@ -77,10 +77,10 @@ async function answer(mode: Mode, question: string, context: AgentContext): Prom
     };
 
     if (mode === "classique") {
+        // Same messages as the chat's classic answer (engine.ts).
         const messages = [
             { role: "system" as const, content: systemPrompt },
-            ...(ragContext ? [{ role: "system" as const, content: ragContext }] : []),
-            { role: "user" as const, content: question },
+            { role: "user" as const, content: withRagContext(question, ragContext) },
         ];
         for await (const chunk of client.chat({ ...settings, messages })) received(chunk.content);
     } else {
@@ -88,10 +88,10 @@ async function answer(mode: Mode, question: string, context: AgentContext): Prom
 
         const loop = runAgentLoop({
             client,
-            request: { ...settings, messages: agentMessages({ systemPrompt, history: [{ role: "user", content: question }], firstPass }) },
+            request: { ...settings, messages: agentMessages({ systemPrompt, history: [{ role: "user", content: question }], ragContext }) },
             context,
             sources,
-            maxToolRounds: MAX_TOOL_ROUNDS,
+            maxToolRounds: parameters.agent.maxToolRounds,
         });
         for await (const event of loop) {
             if (event.type === "content") received(event.content);
@@ -103,13 +103,20 @@ async function answer(mode: Mode, question: string, context: AgentContext): Prom
         }
     }
 
-    const numbers = new Set([...linkCitations(text, sources.excerpts.length).matchAll(new RegExp(`${CITATION_PREFIX}(\\d+)`, "g"))]
-        .map((match) => Number(match[1])));
-
-    return { cited: [...numbers].map((n) => sources.get(n)!), firstTokenMs, toolCalls };
+    return { cited: citedSources(text, sources.excerpts.length).map((n) => sources.get(n)!), firstTokenMs, toolCalls };
 }
 
-const onPage = (excerpt: Excerpt, page: number | null) =>
+/** One more try on a failure: a local model may crash once (out of memory) without making the run worthless. */
+async function answerWithRetry(mode: Mode, question: string, context: AgentContext): Promise<Answer> {
+    try {
+        return await answer(mode, question, context);
+    } catch (error) {
+        console.warn(`\nNouvel essai après une erreur : ${error instanceof Error ? error.message : error}`);
+        return answer(mode, question, context);
+    }
+}
+
+const onPage =(excerpt: Excerpt, page: number | null) =>
     page === null || excerpt.firstPage === null || (excerpt.firstPage <= page && page <= (excerpt.lastPage ?? excerpt.firstPage));
 
 const median = (values: number[]) => {
@@ -125,7 +132,9 @@ async function main() {
     }
 
     const parameters: PipelineParameters = await loadPipelineParameters();
-    const userId = await evaluationUserId();
+    // --user <email>: another user's documents than the first admin's.
+    const email = argument("user", "");
+    const userId = email ? (await prisma.user.findUniqueOrThrow({ where: { email } })).id : await evaluationUserId();
     const limit = Number(argument("limit", "20"));
     const items = (await readJson<EvaluationItem[]>(QUESTIONS_FILE))?.slice(0, limit) ?? [];
     const multistep = await readJson<MultistepItem[]>(MULTISTEP_FILE) ?? [];
@@ -148,7 +157,7 @@ async function main() {
     const context: AgentContext = { conversationId: conversation.id, userId, parameters };
 
     try {
-        console.log(`Modèle ${parameters.generation.modelName}, ${AGENT_TOOLS.length} outils, ${MAX_TOOL_ROUNDS} tours au plus`);
+        console.log(`Modèle ${parameters.generation.modelName}, ${AGENT_TOOLS.length} outils, ${parameters.agent.maxToolRounds} tours au plus`);
 
         if (items.length > 0) {
             console.log(`\n(a) ${items.length} questions simples`);
@@ -161,7 +170,7 @@ async function main() {
 
                 for (const [index, item] of items.entries()) {
                     process.stdout.write(`\r${mode} ${index + 1}/${items.length}…`);
-                    const result = await answer(mode, item.questions.precise, context);
+                    const result = await answerWithRetry(mode, item.questions.precise, context);
 
                     found += result.cited.some((excerpt) => excerpt.documentId === item.documentId && onPage(excerpt, item.pageNumber)) ? 1 : 0;
                     toolCalls += result.toolCalls;
@@ -188,7 +197,7 @@ async function main() {
 
                 for (const [index, item] of multistep.entries()) {
                     process.stdout.write(`\r${mode} ${index + 1}/${multistep.length}…`);
-                    const result = await answer(mode, item.question, context);
+                    const result = await answerWithRetry(mode, item.question, context);
                     const cited = new Set(result.cited.map((excerpt) => excerpt.documentId));
 
                     share += item.expectedDocumentIds.filter((id) => cited.has(id)).length / Math.max(item.expectedDocumentIds.length, 1);

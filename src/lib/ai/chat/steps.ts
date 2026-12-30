@@ -4,6 +4,15 @@ export const CHAT_STEPS = {
   RETRIEVING: "Récupération des documents pertinents",
   BUILDING_CONTEXT: "Création du contexte de réponse",
   THINKING: "Réflexion",
+  SEARCHING: "Recherche",
+  LISTING: "Liste des documents",
+  READING: "Lecture",
 } as const;
 
-export type ChatStep = keyof typeof CHAT_STEPS;
+export type ChatStepKey = keyof typeof CHAT_STEPS;
+// label: what the step is about, e.g. « Recherche « contrat Dupont » », « 3 documents lus ».
+export type ChatStep = { key: ChatStepKey; label?: string };
+
+export function chatStepLabel(step: ChatStep): string {
+  return step.label ?? CHAT_STEPS[step.key];
+}

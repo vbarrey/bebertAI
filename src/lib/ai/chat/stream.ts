@@ -56,6 +56,9 @@ export async function* streamConversation({ conversationId, userId, message, adm
 
             if (event.type === "content") {
                 generatedContent += event.content;
+            } else if (event.type === "content_reset") {
+                // Only the text of the final turn is the answer.
+                generatedContent = "";
             } else if (event.type === "sources") {
                 sources = event.sources;
             }

@@ -62,7 +62,7 @@ export function Chat({ conversationId, title: initialTitle, messages, providersM
         content: "",
         status: MessageStatus.PENDING,
         createdAt: new Date(),
-        step: "ANALYZING",
+        step: { key: "ANALYZING" },
       },
     ]);
 
@@ -114,6 +114,7 @@ export function Chat({ conversationId, title: initialTitle, messages, providersM
             updateLastMessage((last) =>
               event.type === "step" ? { ...last, step: event.step }
               : event.type === "sources" ? { ...last, sources: event.sources }
+              : event.type === "content_reset" ? { ...last, content: "" }
               : { ...last, content: last.content + event.content });
           } catch (error) {
             console.error("Error parsing chunk:", error);

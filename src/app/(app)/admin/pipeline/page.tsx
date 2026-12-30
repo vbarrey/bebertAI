@@ -16,12 +16,14 @@ export default async function PipelineSettingsPage() {
   // Rendered per request: installed OCR languages can change without a rebuild.
   await connection();
 
-  const [pipelineConfig, generationProviders, embeddingProviders, ocrLanguages, indexedDocuments] = await Promise.all([
+  const [pipelineConfig, generationProviders, embeddingProviders, rerankProviders, toolProviders, ocrLanguages, indexedDocuments] = await Promise.all([
     getPipelineConfig(),
     // Like the chat model selector: the disabled providers and models are not offered, and each step only offers
     // the models able to do it.
     getEnableProvidersWithModels("GENERATION"),
     getEnableProvidersWithModels("EMBEDDING"),
+    getEnableProvidersWithModels("RERANKING"),
+    getEnableProvidersWithModels("TOOLS"),
     // No Tesseract: the form says so instead of failing the page.
     listInstalledOcrLanguages().catch(() => []),
     countIndexedDocuments(),
@@ -32,6 +34,8 @@ export default async function PipelineSettingsPage() {
       initialConfig={pipelineConfig}
       generationProviders={generationProviders}
       embeddingProviders={embeddingProviders}
+      rerankProviders={rerankProviders}
+      toolProviders={toolProviders}
       ocrLanguages={ocrLanguages}
       indexedDocuments={indexedDocuments}
     />

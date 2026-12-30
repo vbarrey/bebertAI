@@ -36,3 +36,14 @@ export function stripCitations(content: string): string {
 export function citedSource(href: string | undefined): number | null {
   return href?.startsWith(CITATION_PREFIX) ? Number(href.slice(CITATION_PREFIX.length)) || null : null;
 }
+
+/**
+ * The source numbers (1-based) the answer cites, in the order of the sources: the only ones listed under it. None
+ * cited, nothing listed: an answer that found nothing relevant shows no unrelated excerpts.
+ */
+export function citedSources(content: string, sourceCount: number): number[] {
+  const cited = new Set(
+    [...linkCitations(content, sourceCount).matchAll(new RegExp(String.raw`\(${CITATION_PREFIX}(\d+)\)`, "g"))].map((match) => Number(match[1])),
+  );
+  return [...cited].sort((a, b) => a - b);
+}

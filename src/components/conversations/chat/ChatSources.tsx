@@ -7,8 +7,9 @@ import { FileText } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { Markdown, SafeLink } from "@/components/ui/markdown";
-import { citedSource, linkCitations } from "@/lib/ai/chat/citations";
+import { citedSource, citedSources, linkCitations } from "@/lib/ai/chat/citations";
 import type { ChatSource } from "@/lib/ai/types";
+import { ChatBebert } from "./ChatProgress";
 
 const MAX_NAME_LENGTH = 28;
 
@@ -85,12 +86,28 @@ export function AnswerMarkdown({ content, sources = [] }: { content: string; sou
 
 type ChatSourcesProps = {
   sources: ChatSource[];
+  // The answer, whose citations choose the sources listed.
+  content: string;
+  // The answer is complete: Bebert shrugs when it cites nothing.
+  done: boolean;
 };
 
 /**
- * One badge per excerpt given to the model, numbered like the "[n]" and "Extrait n" the answer cites.
+ * One badge per excerpt the answer cites, numbered like its "[n]" and "Extrait n". The excerpts given to the model
+ * but not cited are left out: an answer that found nothing relevant lists nothing.
  */
-export function ChatSources({ sources }: ChatSourcesProps) {
+export function ChatSources({ sources, content, done }: ChatSourcesProps) {
+  const cited = citedSources(content, sources.length);
+
+  if (cited.length === 0) {
+    return done && content ? (
+      <p className="mt-3 flex items-center gap-1.5 text-sm text-muted-foreground">
+        <ChatBebert expression="shrug" size={24} animated={false} className="shrink-0" />
+        Aucune source citée
+      </p>
+    ) : null;
+  }
+
   return (
     <motion.ul
       aria-label="Sources"
@@ -99,17 +116,20 @@ export function ChatSources({ sources }: ChatSourcesProps) {
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.25 }}
     >
-      {sources.map((source, index) => (
-        <li key={source.chunkId}>
-          <SourceHoverCard source={source} number={index + 1}>
-            <Badge variant="outline" asChild>
-              <a href={sourceHref(source)} target="_blank" rel="noopener noreferrer">
-                {index + 1} · {shortName(source.documentName)}
-              </a>
-            </Badge>
-          </SourceHoverCard>
-        </li>
-      ))}
+      {cited.map((number) => {
+        const source = sources[number - 1]!;
+        return (
+          <li key={number}>
+            <SourceHoverCard source={source} number={number}>
+              <Badge variant="outline" asChild>
+                <a href={sourceHref(source)} target="_blank" rel="noopener noreferrer">
+                  {number} · {shortName(source.documentName)}
+                </a>
+              </Badge>
+            </SourceHoverCard>
+          </li>
+        );
+      })}
     </motion.ul>
   );
 }

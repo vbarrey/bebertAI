@@ -84,3 +84,26 @@ valable : le passage est identifié par son document et sa page, pas par l'ident
 
 D'où le seuil sémantique par défaut à 0,35 : avec ce modèle, une question vague dépasse rarement
 0,55 de similarité avec son passage.
+
+## Mode agent : `eval:agent`
+
+Compare la réponse classique (recherche puis une seule génération) et la réponse de l'agent (même recherche,
+puis jusqu'à `agent.maxToolRounds` tours d'outils) avec le modèle de génération du pipeline, qui doit avoir la
+capacité « Appel d'outils ». Ce sont de vraies générations, payantes sur un fournisseur distant.
+
+```bash
+npm run eval:agent -- --limit 20 [--user email]   # documents of the first admin by default
+```
+
+- **(a) Questions simples** : les questions précises de `data/questions.json`. Pour chaque mode : part des
+  questions dont la page source est parmi les sources **citées** par la réponse, temps médian jusqu'au premier mot
+  de la réponse, appels d'outils par question. L'agent ne doit pas faire moins bien que le classique, ni être
+  beaucoup plus lent (au plus +20 % sur le premier mot).
+- **(b) Questions multi-étapes** : `data/multistep.json`, écrit à la main sur les documents locaux (format :
+  `multistep.example.json` : la question et les identifiants des documents qu'une bonne réponse cite, par
+  exemple pour comparer deux documents ou retrouver « les documents importés en 2026 qui parlent de … »). Mesure :
+  part des documents attendus cités.
+
+Le script crée une conversation temporaire du premier administrateur, hors projet, pour le périmètre des outils.
+Elle est supprimée à la fin, sur Ctrl+C, ou au lancement suivant si le processus a été tué. Il refuse de tourner
+avec `NODE_ENV=production` sans `--allow-production`.
