@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { citedSource, citedSources, linkCitations, stripCitations } from "./citations";
+import { citedSource, citedSources, linkCitations, stripCitations, stripDocumentFrames } from "./citations";
 
 describe("stripCitations", () => {
   it("drops the source numbers and keeps the links", () => {
@@ -9,6 +9,11 @@ describe("stripCitations", () => {
       stripCitations("Pas de suspension [1]. Deux constructeurs [2][3], voir [1, 3] et [la notice](https://x.fr)."),
       "Pas de suspension. Deux constructeurs, voir et [la notice](https://x.fr).",
     );
+  });
+
+  it("drops the excerpt frames a model copied, keeping their text", () => {
+    assert.equal(stripCitations('Voici : <document extrait="1" id="a" nom="b.txt">\nTexte\n</document> [1]'), "Voici : \nTexte");
+    assert.equal(stripDocumentFrames("<documents>\nid: 1\n</DOCUMENTS>"), "\nid: 1\n");
   });
 });
 

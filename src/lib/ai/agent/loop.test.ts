@@ -4,7 +4,7 @@ import { describe, it } from "node:test";
 import { ToolsUnsupportedError, type ToolCall, type ToolCallingClient, type ToolChatEvent, type ToolChatRequest } from "@/lib/ai/tools";
 import type { PipelineParameters } from "@/lib/pipeline/parameters";
 import { buildRagContext, type Excerpt } from "@/lib/rag/context";
-import { MAX_CALLS_PER_ROUND, MAX_RESULT_CHARS, runAgentLoop, type AgentEvent } from "./loop";
+import { EMPTY_ANSWER_MAX_TOKENS, MAX_CALLS_PER_ROUND, MAX_RESULT_CHARS, runAgentLoop, withClassicFallback, type AgentEvent } from "./loop";
 import { agentMessages, formatExcerpts, unframe } from "./prompt";
 import { SourceRegistry, type AgentContext } from "./tools";
 
@@ -176,6 +176,58 @@ describe("agent loop", () => {
       }
     }, ToolsUnsupportedError);
     assert.equal(events.length, 0);
+  });
+});
+
+describe("agent loop limits and fallback", () => {
+  it("an answer cut by max_tokens before any text is an error, not an empty answer", async () => {
+    const client = scriptedClient([[{ type: "done", stopReason: "max_tokens" }]]);
+    await assert.rejects(run(client), new RegExp(EMPTY_ANSWER_MAX_TOKENS.slice(0, 30)));
+  });
+
+  it("a text cut by max_tokens is kept", async () => {
+    const client = scriptedClient([[{ type: "text", text: "Début" }, { type: "done", stopReason: "max_tokens" }]]);
+    assert.deepEqual((await run(client)).events, [{ type: "content", content: "Début" }]);
+  });
+
+  it("counts the documents read only when the reading worked", async () => {
+    const client = scriptedClient([
+      callsTurn(call("a", "lire_document", { id: "inconnu" }), call("b", "lire_document", { id: "d1" }), call("c", "lire_document", { id: "d1" })),
+      answer("ok"),
+    ]);
+    const events: AgentEvent[] = [];
+    for await (const event of runAgentLoop({
+      client, request: { modelName: "m", messages: [] }, context, sources: new SourceRegistry(), maxToolRounds: 4,
+      execute: async (toolCall) => ({ callId: toolCall.id, content: "x", ...(toolCall.input.id === "inconnu" ? { isError: true } : {}) }),
+    })) events.push(event);
+
+    assert.deepEqual(events.flatMap((event) => event.type === "step" ? [event.step.label] : []), ["1 document lu", "1 document lu", "1 document lu"]);
+  });
+
+  async function collect<T>(events: AsyncIterable<T>): Promise<T[]> {
+    const all: T[] = [];
+    for await (const event of events) all.push(event);
+    return all;
+  }
+
+  async function* refusing(after: string[] = []): AsyncGenerator<string> {
+    yield* after;
+    throw new ToolsUnsupportedError("no tools");
+  }
+
+  it("withClassicFallback: refused before any event, the classic answer", async () => {
+    assert.deepEqual(await collect(withClassicFallback(refusing(), async function* () { yield "classique"; })), ["classique"]);
+  });
+
+  it("withClassicFallback: refused after an event, the error", async () => {
+    await assert.rejects(collect(withClassicFallback(refusing(["agent"]), async function* () { yield "classique"; })), ToolsUnsupportedError);
+  });
+
+  it("withClassicFallback: the agent's events when it works, and its other errors", async () => {
+    async function* agent() { yield "a"; yield "b"; }
+    assert.deepEqual(await collect(withClassicFallback(agent(), async function* () { yield "classique"; })), ["a", "b"]);
+    async function* failing(): AsyncGenerator<string> { throw new Error("panne"); }
+    await assert.rejects(collect(withClassicFallback(failing(), async function* () { yield "classique"; })), /panne/);
   });
 });
 

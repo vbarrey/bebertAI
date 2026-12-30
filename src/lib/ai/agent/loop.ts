@@ -1,4 +1,4 @@
-import type { ToolCall, ToolCallingClient, ToolChatRequest, ToolMessage, ToolResult } from "@/lib/ai/tools";
+import { ToolsUnsupportedError, type ToolCall, type ToolCallingClient, type ToolChatRequest, type ToolMessage, type ToolResult } from "@/lib/ai/tools";
 import type { ChatSource } from "@/lib/ai/types";
 import { AGENT_TOOLS, runTool, type AgentContext, type SourceRegistry } from "./tools";
 
@@ -8,6 +8,9 @@ export const MAX_CALLS_PER_ROUND = 4;
 // Characters of tool results sent back over the whole answer, checked before each call.
 export const MAX_RESULT_CHARS = 60_000;
 const MAX_LABEL_QUERY = 80;
+
+// Same words as the classic answer cut by its limit (anthropic/provider.ts).
+export const EMPTY_ANSWER_MAX_TOKENS = "Réponse vide : la limite de tokens a été atteinte avant la réponse (réflexion du modèle ?). L'administrateur doit augmenter le nombre maximal de tokens (Administration > Pipeline).";
 
 export type AgentStep = { key: "SEARCHING" | "LISTING" | "READING"; label: string };
 
@@ -29,8 +32,8 @@ function stepOf(call: ToolCall, readDocuments: Set<string>): AgentStep {
         label: typeof call.input.requete === "string" && call.input.requete.trim() ? `Recherche « ${shorten(call.input.requete.trim())} »` : "Recherche",
       };
     case "lire_document": {
-      readDocuments.add(String(call.input.id));
-      const count = readDocuments.size;
+      // The documents read so far, and this one unless it was read already.
+      const count = readDocuments.size + (readDocuments.has(String(call.input.id)) ? 0 : 1);
       return { key: "READING", label: count === 1 ? "1 document lu" : `${count} documents lus` };
     }
     default:
@@ -70,6 +73,7 @@ export async function* runAgentLoop({
     let text = "";
     let calls: ToolCall[] = [];
     let providerData: unknown;
+    let cut = false;
 
     for await (const event of client.chatWithTools({ ...request, messages, tools: AGENT_TOOLS, toolChoice })) {
       if (event.type === "text") {
@@ -77,8 +81,13 @@ export async function* runAgentLoop({
         yield { type: "content", content: event.text };
       } else if (event.type === "tool_calls") {
         ({ calls, providerData } = event);
+      } else if (event.type === "done" && event.stopReason === "max_tokens") {
+        cut = true;
       }
     }
+
+    // Cut while thinking or writing its calls: an empty answer must not be saved as complete.
+    if (cut && !text && calls.length === 0) throw new Error(EMPTY_ANSWER_MAX_TOKENS);
 
     // Calls asked once tools are off cannot run: the text is the answer.
     if (calls.length === 0 || toolChoice === "none") return;
@@ -104,9 +113,29 @@ export async function* runAgentLoop({
       const result = await execute(call, context, sources);
       resultChars += result.content.length;
       results.push(result);
+      if (call.name === "lire_document" && !result.isError) readDocuments.add(String(call.input.id));
       if (sources.excerpts.length > before) yield { type: "sources", sources: sources.sources() };
     }
 
     messages.push({ role: "tool", results });
   }
+}
+
+/**
+ * The agent's events, or the classic answer when the model refuses tools at its first call (ToolsUnsupportedError
+ * before any event): same context, the user sees no difference. A refusal after the first event is an error.
+ */
+export async function* withClassicFallback<T>(agent: AsyncIterable<T>, classic: () => AsyncIterable<T>): AsyncGenerator<T> {
+  let started = false;
+  try {
+    for await (const event of agent) {
+      started = true;
+      yield event;
+    }
+    return;
+  } catch (error) {
+    if (!(error instanceof ToolsUnsupportedError) || started) throw error;
+    console.warn("Tools refused by the model, classic answer instead:", error.message);
+  }
+  yield* classic();
 }

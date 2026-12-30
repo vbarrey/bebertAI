@@ -29,7 +29,15 @@ export function linkCitations(content: string, sourceCount: number): string {
  * sees, so it would read them against the new excerpts and retract answers that were right.
  */
 export function stripCitations(content: string): string {
-  return content.replace(new RegExp(String.raw`\s*${BRACKETS.source}`, "g"), "");
+  return stripDocumentFrames(content).replace(new RegExp(String.raw`\s*${BRACKETS.source}`, "g"), "");
+}
+
+// <document extrait="1" …>, </document>, <documents>: the frames of the excerpts given to the model.
+const DOCUMENT_FRAME = /<\/?documents?\b[^>]*>/gi;
+
+/** The answer without the excerpt frames a model may copy from its context: their text stays. */
+export function stripDocumentFrames(content: string): string {
+  return content.replace(DOCUMENT_FRAME, "");
 }
 
 /** The source number of a citation link, null for another link. */

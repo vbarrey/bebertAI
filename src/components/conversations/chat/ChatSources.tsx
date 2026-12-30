@@ -7,7 +7,7 @@ import { FileText } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { Markdown, SafeLink } from "@/components/ui/markdown";
-import { citedSource, citedSources, linkCitations } from "@/lib/ai/chat/citations";
+import { citedSource, citedSources, linkCitations, stripDocumentFrames } from "@/lib/ai/chat/citations";
 import type { ChatSource } from "@/lib/ai/types";
 import { ChatBebert } from "./ChatProgress";
 
@@ -53,7 +53,7 @@ function SourceHoverCard({ source, number, children }: { source: ChatSource; num
 export function AnswerMarkdown({ content, sources = [] }: { content: string; sources?: ChatSource[] }) {
   return (
     <Markdown
-      content={linkCitations(content, sources.length)}
+      content={linkCitations(stripDocumentFrames(content), sources.length)}
       components={{
         a: ({ href, children }) => {
           const number = citedSource(href);
