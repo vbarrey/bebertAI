@@ -341,7 +341,6 @@ export function LocalDocumentImportDialog({
               ref={folderInputRef}
               type="file"
               multiple
-              // @ts-expect-error webkitdirectory is not in React's types
               webkitdirectory=""
               accept={accept}
               className="hidden"

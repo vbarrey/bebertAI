@@ -27,7 +27,10 @@ export function proxy(request: NextRequest) {
 
 /** The page asked before signing in (?next= set above): a path of this site only, never another site. */
 export function safeNext(next: string | undefined) {
-  return next?.startsWith("/") && !next.startsWith("//") && !next.startsWith("/\\") ? next : "/";
+  if (!next?.startsWith("/")) return "/";
+  // Parsed as the browser will: it drops tabs and newlines, so "/\t/evil.com" would lead to evil.com.
+  const url = new URL(next, "http://site.invalid");
+  return url.origin === "http://site.invalid" ? url.pathname + url.search + url.hash : "/";
 }
 
 export const config = {

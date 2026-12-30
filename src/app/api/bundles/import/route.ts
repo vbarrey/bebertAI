@@ -30,6 +30,18 @@ export async function POST(request: Request) {
     if (Number(request.headers.get("content-length") ?? 0) > MAX_BUNDLE_SIZE) return tooLarge();
     if (!request.body) return NextResponse.json({ error: "Aucun fichier reçu." }, { status: 400 });
 
+    // One import at a time per user, so that parallel uploads of 10 GB cannot fill the disk. A job left behind by a
+    // crash stops blocking after a day.
+    const running = await prisma.bundleJob.count({
+        where: {
+            userId: user.id,
+            kind: BundleJobKind.IMPORT,
+            status: { in: ["QUEUED", "RUNNING"] },
+            createdAt: { gt: new Date(Date.now() - 24 * 3600 * 1000) },
+        },
+    });
+    if (running) return NextResponse.json({ error: "Un import de paquet est déjà en cours : attendez qu'il se termine." }, { status: 429 });
+
     let name = "paquet.bebert";
     try {
         name = decodeURIComponent(request.headers.get("x-file-name") ?? name).slice(0, 200);
