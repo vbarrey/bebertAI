@@ -18,14 +18,32 @@ export function toAppModel(model: Anthropic.ModelInfo): AIModelInfo {
 }
 
 /**
+ * Without `think`, as little thinking as each model allows: the 5.5 models think by default, and their thinking counts
+ * in max_tokens, so a short call (a title in 64 tokens, a translation) came back empty or cut. Haiku turns it off,
+ * Sonnet keeps it only between tool calls, Opus cannot turn it off and thinks at low effort; older models do not think
+ * when nothing is sent.
+ */
+function noThinking(modelName: string): Pick<Anthropic.MessageStreamParams, "thinking" | "output_config"> {
+  if (modelName.startsWith("claude-haiku-5")) return { thinking: { type: "disabled" }, output_config: { effort: "low" } };
+  if (modelName.startsWith("claude-sonnet-5-5")) return { thinking: { type: "between_tools" } as unknown as Anthropic.ThinkingConfigParam };
+  if (modelName.startsWith("claude-opus-5")) return { output_config: { effort: "low" } };
+  return {};
+}
+
+/**
  * The system messages go to the system prompt. The temperature is not sent: current Claude models refuse it.
- * `think: false` sends no thinking setting (Claude Opus 5.5 cannot disable it, older models then do not think).
  */
 export function toAnthropicChatRequest(input: ChatRequestInput): Anthropic.MessageStreamParams {
   const system = input.messages
     .filter((message) => message.role === "system")
     .map((message) => message.content)
     .join("\n\n");
+
+  const { thinking, output_config } = input.think ? { thinking: { type: "adaptive" as const }, output_config: undefined } : noThinking(input.modelName);
+  // Claude requires every object of the schema to close its properties.
+  const format = input.format
+    ? { format: { type: "json_schema" as const, schema: { additionalProperties: false, ...input.format } } }
+    : {};
 
   return {
     model: input.modelName,
@@ -34,11 +52,8 @@ export function toAnthropicChatRequest(input: ChatRequestInput): Anthropic.Messa
     messages: input.messages
       .filter((message) => message.role !== "system")
       .map((message) => ({ role: message.role as "user" | "assistant", content: message.content })),
-    ...(input.think ? { thinking: { type: "adaptive" } } : {}),
-    // Claude requires every object of the schema to close its properties.
-    ...(input.format
-      ? { output_config: { format: { type: "json_schema", schema: { additionalProperties: false, ...input.format } } } }
-      : {}),
+    ...(thinking ? { thinking } : {}),
+    ...(output_config || input.format ? { output_config: { ...output_config, ...format } } : {}),
   };
 }
 

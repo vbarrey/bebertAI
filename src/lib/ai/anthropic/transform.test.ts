@@ -24,7 +24,31 @@ describe("toAnthropicChatRequest", () => {
         assert.deepEqual(request.messages.map((message) => message.role), ["user", "assistant", "user"]);
         assert.equal(request.max_tokens, 1000);
         assert.equal("temperature" in request, false);
+        // Opus 5.5 cannot turn thinking off: low effort instead.
         assert.equal("thinking" in request, false);
+        assert.deepEqual(request.output_config, { effort: "low" });
+    });
+
+    it("thinks as little as each model allows without think, keeping the JSON format", () => {
+        const ask = (modelName: string) => toAnthropicChatRequest({
+            modelName,
+            messages: [{ role: "user", content: "q" }],
+            maxTokens: 64,
+            format: { type: "object", properties: {} },
+        });
+
+        const haiku = ask("claude-haiku-5-5");
+        assert.deepEqual(haiku.thinking, { type: "disabled" });
+        assert.equal(haiku.output_config?.effort, "low");
+        assert.equal(haiku.output_config?.format?.type, "json_schema");
+
+        const sonnet = ask("claude-sonnet-5-5");
+        assert.deepEqual(sonnet.thinking, { type: "between_tools" });
+        assert.equal(sonnet.output_config?.effort, undefined);
+
+        const older = ask("claude-haiku-4-5");
+        assert.equal("thinking" in older, false);
+        assert.deepEqual(Object.keys(older.output_config ?? {}), ["format"]);
     });
 
     it("closes the JSON schema and asks for thinking only when wanted", () => {
