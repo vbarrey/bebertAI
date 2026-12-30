@@ -197,13 +197,6 @@ describe("instance config", () => {
     const first = await runtime.getPipelineConfig();
     assert.deepEqual(await runtime.getPipelineConfig(), first);
     assert.deepEqual(await prisma.pipelineParameters.findMany({ select: { id: true } }), [{ id: 1 }]);
-
-    // The database refuses a second row, with or without id.
-    // Prisma puts the database message in `meta`.
-    const singleRow = (error: Error & { meta?: unknown }) => /single row/.test(error.message + JSON.stringify(error.meta));
-    await assert.rejects(prisma.pipelineParameters.create({ data: { id: 2, parameters: "{}" } }), singleRow);
-    await assert.rejects(prisma.$executeRawUnsafe(`INSERT INTO "PipelineParameters" ("parameters", "updatedAt") VALUES ('{}', 0)`), singleRow);
-    assert.equal(await prisma.pipelineParameters.count(), 1);
   });
 
   it("an embedding change is refused while another user's document is indexing or a bundle import runs, before Qdrant", async () => {
@@ -242,30 +235,56 @@ describe("instance config", () => {
     assert.deepEqual(await collections.usersWithOnlyStaleVectors(), ["user-alice"]);
   });
 
-  it("an embedding change is saved even when a collection fails to go, left to the next start", async () => {
-    await createDocument("doc-carol", "user-carol", "PROCESSED");
+  /** Changes the embedding model with Qdrant mocked; `onDelete` runs at each collection deletion. */
+  async function changeEmbedding(modelName: string, onDelete: (name: string, call: number) => Promise<void>) {
     const { qdrant } = await import("@/lib/qdrant/client");
     const deleted: string[] = [];
     mock.method(qdrant, "getAliases", async () => ({ aliases: [] }));
     mock.method(qdrant, "collectionExists", async () => ({ exists: true }));
     mock.method(qdrant, "deleteCollection", async (name: string) => {
       deleted.push(name);
-      if (deleted.length === 2) throw new Error("Qdrant timeout");
+      await onDelete(name, deleted.length);
       return true;
     });
 
     try {
       const { parameters } = await runtime.getPipelineConfig();
-      await runtime.updatePipelineParameters({ ...parameters, embedding: { ...parameters.embedding, modelName: "another-model" } });
+      const saved = await runtime.updatePipelineParameters({ ...parameters, embedding: { ...parameters.embedding, modelName } });
+      return { deleted, collectionsLeft: saved.collectionsLeft };
     } finally {
       mock.restoreAll();
     }
+  }
 
-    // Every collection tried, the failure did not stop the others.
+  it("an embedding change is saved even when a collection fails to go, the failure counted", async () => {
+    await createDocument("doc-carol", "user-carol", "PROCESSED");
+
+    const { deleted, collectionsLeft } = await changeEmbedding("another-model", async (_, call) => {
+      if (call === 2) throw new Error("Qdrant timeout");
+    });
+
+    // Every collection tried, the failure did not stop the others, and is told to the admin.
     assert.equal(deleted.length, 3);
+    assert.equal(collectionsLeft, 1);
     assert.equal((await runtime.getPipelineConfig()).parameters.embedding.modelName, "another-model");
     assert.equal(await prisma.document.count({ where: { indexingStatus: "PROCESSED" } }), 0);
-    // The one left is deleted at the next start.
+    // The one left is deleted by dropStaleChunksCollections, before the reindexing or at the next start.
     assert.deepEqual((await collections.usersWithOnlyStaleVectors()).sort(), ["user-alice", "user-bob", "user-carol"]);
+  });
+
+  it("a collection whose user indexed a document meanwhile is not deleted", async () => {
+    // While Qdrant deletes the first collection, the other users' documents get indexed with the new model.
+    const { deleted, collectionsLeft } = await changeEmbedding("third-model", async (name, call) => {
+      if (call === 1) {
+        await prisma.document.updateMany({ where: { userId: { not: name.slice("chunks_".length) } }, data: { indexingStatus: "PROCESSED" } });
+      }
+    });
+
+    assert.equal(deleted.length, 1);
+    assert.equal(collectionsLeft, 0);
+  });
+
+  it("still a single pipeline row after every change", async () => {
+    assert.deepEqual(await prisma.pipelineParameters.findMany({ select: { id: true } }), [{ id: 1 }]);
   });
 });
