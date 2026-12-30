@@ -3,6 +3,9 @@ import { afterEach, describe, it } from "node:test";
 
 import { OllamaCloudClient } from "./client";
 import { parseOllamaCloudConfig } from "./config";
+import { OllamaCloudProvider } from "./provider";
+import { toAppCapabilities, toOllamaToolRequest } from "./transform";
+import { ToolChatRequest, ToolsUnsupportedError } from "../tools";
 
 const realFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = realFetch; });
@@ -71,5 +74,83 @@ describe("OllamaCloudClient", () => {
 
     it("calls ollama.com whatever address was stored", () => {
         assert.equal(parseOllamaCloudConfig({ apiKey: "k", host: "http://qdrant:6333" }).host, "https://ollama.com");
+    });
+});
+
+describe("OllamaCloudProvider tool calling", () => {
+    const provider = new OllamaCloudProvider("id", "Ollama", parseOllamaCloudConfig({ apiKey: "secret" }));
+    const tools = [{ name: "rechercher", description: "Cherche", inputSchema: { type: "object" } }];
+
+    async function events(input: ToolChatRequest) {
+        const all = [];
+        for await (const event of provider.chatWithTools(input)) all.push(event);
+        return all;
+    }
+
+    it("turns the streamed tool_calls into ToolCall, with an id when Ollama gives none", async () => {
+        const chunk = (message: object, done = false) =>
+            JSON.stringify({ model: "m", created_at: "", message: { role: "assistant", content: "", ...message }, done, done_reason: done ? "stop" : undefined }) + "\n";
+        const calls = fakeFetch([
+            chunk({ tool_calls: [{ id: "call_1", function: { name: "rechercher", arguments: { requete: "a" } } }] }),
+            chunk({ tool_calls: [{ function: { index: 1, name: "rechercher", arguments: { requete: "b" } } }] }),
+            chunk({}, true),
+        ]);
+
+        const result = await events({ modelName: "m", tools, messages: [{ role: "user", content: "Q" }] });
+
+        const request = JSON.parse(calls[0].init.body as string);
+        assert.deepEqual(request.tools, [{ type: "function", function: { name: "rechercher", description: "Cherche", parameters: { type: "object" } } }]);
+        assert.equal(result.length, 2);
+        assert.equal(result[0].type, "tool_calls");
+        const toolCalls = result[0].type === "tool_calls" ? result[0].calls : [];
+        assert.deepEqual(toolCalls[0], { id: "call_1", name: "rechercher", input: { requete: "a" } });
+        assert.deepEqual({ ...toolCalls[1], id: "" }, { id: "", name: "rechercher", input: { requete: "b" } });
+        assert.ok(toolCalls[1].id);
+        assert.deepEqual(result[1], { type: "done", stopReason: "tool_calls" });
+    });
+
+    it("streams a text answer", async () => {
+        fakeFetch([line("Bon") + line("jour") + line("", true)]);
+        assert.deepEqual(await events({ modelName: "m", tools, messages: [{ role: "user", content: "Q" }] }), [
+            { type: "text", text: "Bon" },
+            { type: "text", text: "jour" },
+            { type: "done", stopReason: "end" },
+        ]);
+    });
+
+    it("throws ToolsUnsupportedError when the model does not support tools", async () => {
+        fakeFetch(['{"error":"registry.ollama.ai/library/gemma3:4b does not support tools"}'], 400);
+        await assert.rejects(events({ modelName: "gemma3:4b", tools, messages: [{ role: "user", content: "Q" }] }), ToolsUnsupportedError);
+    });
+
+    it("sends one tool message per result, named after its call, and no tools when the model must answer", () => {
+        const request = toOllamaToolRequest({
+            modelName: "m",
+            tools,
+            toolChoice: "none",
+            messages: [
+                { role: "user", content: "Q" },
+                { role: "assistant", content: "", toolCalls: [{ id: "c1", name: "rechercher", input: { requete: "a" } }, { id: "c2", name: "lire_document", input: { id: "d" } }] },
+                { role: "tool", results: [{ callId: "c1", content: "r1" }, { callId: "c2", content: "r2", isError: true }] },
+            ],
+        });
+
+        assert.equal("tools" in request, false);
+        assert.deepEqual(request.messages.slice(1), [
+            {
+                role: "assistant",
+                content: "",
+                tool_calls: [
+                    { function: { name: "rechercher", arguments: { requete: "a" } } },
+                    { function: { name: "lire_document", arguments: { id: "d" } } },
+                ],
+            },
+            { role: "tool", content: "r1", tool_name: "rechercher" },
+            { role: "tool", content: "r2", tool_name: "lire_document" },
+        ]);
+    });
+
+    it("maps the tools capability to TOOLS", () => {
+        assert.deepEqual(toAppCapabilities(["completion", "tools", "thinking"]), ["GENERATION", "TOOLS"]);
     });
 });

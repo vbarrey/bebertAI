@@ -1,15 +1,16 @@
 // BebertAI types
 import { AIModelInfo, ChatChunk, ChatRequestInput, Embedding, EmbedRequest } from "../types";
 import { AIProviderClient } from "../provider";
+import { ToolCall, ToolCallingClient, ToolChatEvent, ToolChatRequest, ToolsUnsupportedError } from "../tools";
 
 // Ollama types
-import { toAppModel, toOlllamaChatRequest, toAppChatChunk } from "./transform";
-import { OllamaError } from "./errors";
+import { toAppModel, toOlllamaChatRequest, toAppChatChunk, toOllamaToolRequest, toToolCall } from "./transform";
+import { OllamaError, OllamaRequestError } from "./errors";
 
 import { OllamaCloudClient } from "./client";
 import { OllamaCloudConfiguration, parseOllamaCloudConfig } from "./config";
 
-export class OllamaCloudProvider implements AIProviderClient {
+export class OllamaCloudProvider implements AIProviderClient, ToolCallingClient {
   id: string;
   name: string;
   client: OllamaCloudClient;
@@ -30,6 +31,31 @@ export class OllamaCloudProvider implements AIProviderClient {
     const input = await toOlllamaChatRequest(appInput);
     for await (const ollamaChunk of this.client.chat(input)) {
       yield toAppChatChunk(ollamaChunk);
+    }
+  }
+
+  async *chatWithTools(input: ToolChatRequest): AsyncGenerator<ToolChatEvent> {
+    const calls: ToolCall[] = [];
+    let doneReason: string | undefined;
+    try {
+      for await (const chunk of this.client.chatStream(toOllamaToolRequest(input))) {
+        if (chunk.message.content) yield { type: "text", text: chunk.message.content };
+        calls.push(...(chunk.message.tool_calls ?? []).map(toToolCall));
+        if (chunk.done) doneReason = chunk.done_reason;
+      }
+    } catch (error) {
+      // "registry.ollama.ai/library/gemma3:4b does not support tools"
+      if (error instanceof OllamaRequestError && error.status === 400 && /does not support tools/i.test(error.detail)) {
+        throw new ToolsUnsupportedError(`Le modèle ${input.modelName} ne sait pas appeler d'outils.`, { cause: error });
+      }
+      throw error;
+    }
+
+    if (calls.length) {
+      yield { type: "tool_calls", calls };
+      yield { type: "done", stopReason: "tool_calls" };
+    } else {
+      yield { type: "done", stopReason: doneReason === "length" ? "max_tokens" : "end" };
     }
   }
 

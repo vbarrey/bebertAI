@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { toAnthropicChatRequest } from "./transform";
+import type Anthropic from "@anthropic-ai/sdk";
+
+import { AnthropicProvider } from "./provider";
+import { toAnthropicChatRequest, toAnthropicToolRequest, toAppModel } from "./transform";
 
 describe("toAnthropicChatRequest", () => {
     it("moves the system messages to the system prompt and drops the temperature", () => {
@@ -38,5 +41,84 @@ describe("toAnthropicChatRequest", () => {
             schema: { additionalProperties: false, type: "object", properties: { fr: { type: "string" } }, required: ["fr"] },
         });
         assert.equal(request.max_tokens, 16000);
+    });
+});
+
+describe("Anthropic tool calling", () => {
+    const tools = [{ name: "rechercher", description: "Cherche", inputSchema: { type: "object", properties: { requete: { type: "string" } } } }];
+    const call = { id: "toolu_1", name: "rechercher", input: { requete: "contrat" } };
+
+    it("sends the calls in the assistant turn and the results in a user message", () => {
+        const request = toAnthropicToolRequest({
+            modelName: "m",
+            tools,
+            toolChoice: "none",
+            messages: [
+                { role: "system", content: "S" },
+                { role: "user", content: "Q" },
+                { role: "assistant", content: "", toolCalls: [call] },
+                { role: "tool", results: [{ callId: "toolu_1", content: "rien", isError: true }] },
+            ],
+        });
+
+        assert.equal(request.system, "S");
+        assert.deepEqual(request.tools, [{ name: "rechercher", description: "Cherche", input_schema: tools[0].inputSchema }]);
+        assert.deepEqual(request.tool_choice, { type: "none" });
+        assert.deepEqual(request.messages, [
+            { role: "user", content: "Q" },
+            { role: "assistant", content: [{ type: "tool_use", id: "toolu_1", name: "rechercher", input: { requete: "contrat" } }] },
+            { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_1", content: "rien", is_error: true }] },
+        ]);
+    });
+
+    it("announces the tools capability on every Claude model", () => {
+        const model = { id: "claude-opus-5-5", display_name: "Claude Opus 5.5" } as Anthropic.ModelInfo;
+        assert.deepEqual(toAppModel(model).capabilities, ["GENERATION", "TOOLS"]);
+    });
+
+    it("streams the text, gathers the tool_use blocks in one tool_calls and sends the turn back as written", async () => {
+        const content = [
+            { type: "thinking", thinking: "", signature: "sig" },
+            { type: "text", text: "Je cherche.", citations: null },
+            { type: "tool_use", id: "toolu_1", name: "rechercher", input: { requete: "contrat" } },
+        ];
+        const requests: Anthropic.MessageStreamParams[] = [];
+        const provider = new AnthropicProvider("id", "Anthropic", { apiKey: "k" });
+        provider.client = {
+            messages: {
+                stream(request: Anthropic.MessageStreamParams) {
+                    requests.push(request);
+                    return {
+                        async *[Symbol.asyncIterator]() {
+                            yield { type: "content_block_delta", index: 1, delta: { type: "text_delta", text: "Je cherche." } };
+                        },
+                        finalMessage: async () => ({ stop_reason: "tool_use", content }),
+                    };
+                },
+            },
+        } as unknown as Anthropic;
+
+        const events = [];
+        for await (const event of provider.chatWithTools({ modelName: "m", tools, messages: [{ role: "user", content: "Q" }] })) {
+            events.push(event);
+        }
+
+        assert.deepEqual(events, [
+            { type: "text", text: "Je cherche." },
+            { type: "tool_calls", calls: [call] },
+            { type: "done", stopReason: "tool_calls" },
+        ]);
+
+        // The thinking block goes back unchanged with the next round.
+        await provider.chatWithTools({
+            modelName: "m",
+            tools,
+            messages: [
+                { role: "user", content: "Q" },
+                { role: "assistant", content: "Je cherche.", toolCalls: [call] },
+                { role: "tool", results: [{ callId: "toolu_1", content: "trouvé" }] },
+            ],
+        }).next();
+        assert.deepEqual(requests[1].messages[1], { role: "assistant", content });
     });
 });

@@ -39,6 +39,7 @@ export const capabilityLabels: Record<Capability, string> = {
   GENERATION: "Génération",
   EMBEDDING: "Embeddings",
   RERANKING: "Reranking",
+  TOOLS: "Appel d'outils",
 };
 
 type Props = {

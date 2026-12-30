@@ -16,12 +16,22 @@ export interface OllamaModel {
   capabilities?: string[];
 }
 
+// Arguments as an object, not a JSON string; no id on older Ollama versions.
+export interface OllamaToolCall {
+  id?: string;
+  function: { index?: number; name: string; arguments: Record<string, unknown> };
+}
+
 export interface OllamaChatRequest {
   model: string;
   messages: {
     role: string;
     content: string;
+    tool_calls?: OllamaToolCall[];
+    // Answer of a "tool" message: the name of the function called.
+    tool_name?: string;
   }[];
+  tools?: { type: "function"; function: { name: string; description: string; parameters: Record<string, unknown> } }[];
   // Ignored by models that cannot disable thinking (gpt-oss); true is refused by models without thinking.
   think?: boolean;
   // JSON schema: Ollama constrains the answer to it (structured outputs).
@@ -39,15 +49,7 @@ export interface OllamaChatResponse {
     role: string;
     content: string;
     thinking: string;
-    tool_calls: [
-      {
-        function: {
-          name: string;
-          description: string;
-          arguments: string;
-        };
-      }
-    ];
+    tool_calls?: OllamaToolCall[];
     images: string[];
   };
   done: boolean;

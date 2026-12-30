@@ -396,6 +396,8 @@ enum Capability {
   GENERATION
   EMBEDDING
   RERANKING
+  // The model can call tools (agent mode).
+  TOOLS
 }
 
 enum AIProviderType {

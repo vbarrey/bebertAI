@@ -12,6 +12,28 @@ export class OllamaCloudClient {
   constructor(private readonly config: OllamaCloudConfiguration) {}
 
   async *chat(input: OllamaChatRequest): AsyncGenerator<OllamaChatChunk> {
+    let hasContent = false;
+    for await (const chunk of this.chatStream(input)) {
+      if (chunk.done && !hasContent && !chunk.message.content) {
+        throw new OllamaError(
+          chunk.done_reason === "length"
+            ? `Réponse vide : la limite de ${chunk.eval_count} tokens a été atteinte avant la réponse (réflexion du modèle ?). L'administrateur doit augmenter le nombre maximal de tokens ou désactiver la réflexion (Administration > Pipeline).`
+            : `Réponse vide du modèle (done_reason: ${chunk.done_reason}).`,
+        );
+      }
+      if (chunk.message.content === "") continue;
+      hasContent = true;
+      yield {
+        created_at: chunk.created_at,
+        model: chunk.model,
+        message: { role: "assistant", content: chunk.message.content },
+        done: chunk.done,
+      };
+    }
+  }
+
+  // Every NDJSON line of /api/chat as Ollama sends it: tool calls included.
+  async *chatStream(input: OllamaChatRequest): AsyncGenerator<OllamaChatResponse> {
     const res = await this.request("/api/chat", {
       method: "POST",
       body: JSON.stringify(input),
@@ -25,7 +47,6 @@ export class OllamaCloudClient {
     const decoder = new TextDecoder();
 
     let buffer = "";
-    let hasContent = false;
     // Closes the connection when the caller stops reading (answer stopped by the user): Ollama stops generating.
     try {
       while (true) {
@@ -39,22 +60,7 @@ export class OllamaCloudClient {
 
         for (const line of lines) {
           if (!line.trim()) continue;
-          const chunk: OllamaChatResponse = JSON.parse(line);
-          if (chunk.done && !hasContent && !chunk.message.content) {
-            throw new OllamaError(
-              chunk.done_reason === "length"
-                ? `Réponse vide : la limite de ${chunk.eval_count} tokens a été atteinte avant la réponse (réflexion du modèle ?). L'administrateur doit augmenter le nombre maximal de tokens ou désactiver la réflexion (Administration > Pipeline).`
-                : `Réponse vide du modèle (done_reason: ${chunk.done_reason}).`,
-            );
-          }
-          if (chunk.message.content === "") continue;
-          hasContent = true;
-          yield {
-            created_at: chunk.created_at,
-            model: chunk.model,
-            message: { role: "assistant", content: chunk.message.content },
-            done: chunk.done,
-          };
+          yield JSON.parse(line) as OllamaChatResponse;
         }
       }
     } finally {
