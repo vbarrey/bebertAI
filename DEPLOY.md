@@ -2,7 +2,7 @@
 
 Un serveur Linux, Docker et un nom de domaine. Tout tourne avec docker compose : l'app, le worker d'indexation,
 Redis, Qdrant, Caddy (HTTPS) et les sauvegardes. Les modèles d'IA sont ceux des fournisseurs distants, ajoutés
-par chaque utilisateur avec sa clé API : aucun GPU n'est nécessaire.
+par un administrateur avec la clé API de l'instance : aucun GPU n'est nécessaire.
 
 ## 1. Prérequis
 
@@ -44,14 +44,16 @@ emails (voir 8), le lien est dans les logs :
 docker compose logs app | grep invitation
 ```
 
-Ouvrir le lien, choisir un mot de passe. Les autres comptes s'invitent ensuite depuis Réglages > Utilisateurs.
+Ouvrir le lien, choisir un mot de passe. Les autres comptes s'invitent ensuite depuis Administration > Utilisateurs.
 
 ### Fournisseurs d'IA
 
-À sa première connexion, chaque utilisateur arrive sur la page de bienvenue (`/bienvenue`) : il y ajoute ses
+Une seule configuration pour toute l'instance, faite par un administrateur dans Administration : il y ajoute les
 fournisseurs avec leur clé API (Anthropic ou Ollama Cloud pour la génération, Voyage AI, Google Gemini ou DeepInfra pour
-l'embedding) et choisit ses modèles. Il peut remettre cette étape à plus tard et la faire ensuite dans Réglages >
-Fournisseurs et Réglages > Pipeline.
+l'embedding), active les modèles proposés aux utilisateurs et choisit dans le pipeline les modèles de génération et
+d'embedding. Un bandeau le rappelle aux administrateurs tant que ce n'est pas fait. Les utilisateurs n'ont rien à
+configurer. Changer d'embedding passe les documents de tous les utilisateurs en « à réindexer » : la réindexation se
+lance depuis Administration > Indexation.
 
 ### Google Drive (facultatif)
 
@@ -68,6 +70,36 @@ docker compose up -d --build
 ```
 
 Les migrations de la base s'appliquent seules au démarrage de l'app.
+
+### Passage à la 0.4.0 (configuration d'IA unique)
+
+La migration `20261230120000_instance_config` garde les fournisseurs et le pipeline de l'administrateur le plus ancien,
+supprime ceux des autres utilisateurs et passe en « à réindexer » leurs documents dont l'embedding différait. Elle
+n'est **pas transactionnelle** (SQLite) : un échec au milieu laisse une base à moitié migrée, qu'on ne peut pas rejouer.
+
+Avant :
+
+```sh
+# Rien ne doit être en cours : 0 document PENDING/PROCESSING, aucun import de paquet en file ou en cours.
+docker compose exec app node -e '
+  const db = new (require("better-sqlite3"))("/app/data/database/bebertai.db", { readonly: true });
+  console.table(db.prepare("SELECT userId, indexingStatus, count(*) n FROM Document GROUP BY 1,2").all());
+  console.table(db.prepare("SELECT count(*) imports FROM BundleJob WHERE kind = ? AND status IN (?, ?)").all("IMPORT", "QUEUED", "RUNNING"));'
+# Une sauvegarde à part, hors de la rotation nocturne (qui ne touche qu'aux dossiers datés de ./backups).
+docker compose exec -e BACKUP_PATH=/app/backups/avant-0.4.0 backup npm run backup
+git pull
+docker compose up -d --build
+```
+
+Après : relancer la première requête. L'administrateur doit garder ses documents PROCESSED, les documents des autres
+utilisateurs dont l'embedding différait sont en NEEDREINDEX, le total est inchangé. Dans `docker compose logs app`,
+aucune erreur « Suppression des vecteurs périmés impossible ». La réindexation se lance ensuite depuis Administration >
+Indexation.
+
+**Si la migration échoue** (l'app redémarre en boucle, `docker compose logs app` montre l'erreur) : restaurer la
+sauvegarde `avant-0.4.0` (voir 5, avec le dossier `/app/backups/avant-0.4.0/<date>`), corriger la cause, puis
+relancer. **Ne jamais utiliser `prisma migrate resolve`** : la migration déjà à moitié appliquée échouerait au rejeu
+(`no such column: u.userId`).
 
 ## 4. Sauvegardes
 
