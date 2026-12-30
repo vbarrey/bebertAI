@@ -12,8 +12,9 @@ import { provisionalTitle } from "@/lib/ai/chat/title";
 import { ChatInput } from "./ChatInput";
 import { ConversationTitle } from "./ConversationTitle";
 import { MessageList } from "./MessageList";
+import { takePendingQuestion } from "./pending-question";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { ChatProviderOption } from "@/lib/queries/chat-models";
 
@@ -146,6 +147,15 @@ export function Chat({ conversationId, title: initialTitle, messages, providersM
         .catch((error) => console.warn("Conversation title generation failed:", error));
     }
   };
+
+  // Opened from the home page with a question: asked at once.
+  useEffect(() => {
+    const question = takePendingQuestion(conversationId);
+    // The question comes from outside React (the home page's hand-off) and starts a request: an effect's job.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (question && messages.length === 0) void send(question, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on opening the conversation.
+  }, []);
 
   // Regenerate or retry: the last question is asked again in place of the last exchange.
   async function askAgain() {

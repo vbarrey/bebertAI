@@ -84,6 +84,8 @@ describe("ownership: a user sees nothing of another user's", () => {
     assert.deepEqual(tree.projects.map((project) => project.id), [b.project.id]);
     assert.deepEqual(tree.conversations.map((conversation) => conversation.id), [b.outside.id]);
     assert.deepEqual((await projects.getProjects(b.user.id)).map((project) => project.id), [b.project.id]);
+    // The empty conversation in the project is left out.
+    assert.deepEqual((await conversations.getRecentConversations(b.user.id)).map((conversation) => conversation.id), [b.outside.id]);
   });
 
   it("another user's project or conversation by id is not found", async () => {

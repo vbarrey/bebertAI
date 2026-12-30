@@ -1,0 +1,140 @@
+"use client";
+
+import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { ArrowUp, Library } from "lucide-react";
+import { toast } from "sonner";
+
+import { startConversation } from "@/lib/mutations/conversation";
+import type { ChatProviderOption } from "@/lib/queries/chat-models";
+import { AIModelSelector } from "@/components/conversations/chat/AIModelSelector";
+import { setPendingQuestion } from "@/components/conversations/chat/pending-question";
+import { Button } from "@/components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { TruncatedText } from "@/components/ui/truncated-text";
+import { cn } from "@/lib/utils";
+
+const LIBRARY = "library";
+
+type Props = {
+  providersModels: ChatProviderOption[];
+  initialModel: { providerId: string; modelName: string };
+  projects: { id: string; name: string }[];
+  // No document ready yet: nothing to answer from.
+  disabled?: boolean;
+};
+
+/** The question asked from the home page: it opens a conversation, in the library or a project, and asks it there. */
+export function HomeQuestion({ providersModels, initialModel, projects, disabled = false }: Props) {
+  const router = useRouter();
+  const [question, setQuestion] = useState("");
+  const [scope, setScope] = useState(LIBRARY);
+  const [model, setModel] = useState(initialModel);
+  const [pending, startTransition] = useTransition();
+
+  const modelId = providersModels
+    .find((provider) => provider.id === model.providerId)
+    ?.models.find((option) => option.name === model.modelName)?.id ?? null;
+  const canSend = !disabled && !pending && question.trim() !== "";
+  const projectName = projects.find((project) => project.id === scope)?.name;
+
+  function selectProvider(providerId: string) {
+    const provider = providersModels.find((option) => option.id === providerId);
+    const modelName = provider?.models.some((option) => option.name === model.modelName)
+      ? model.modelName
+      : provider?.models[0]?.name;
+    if (modelName) setModel({ providerId, modelName });
+  }
+
+  function submit() {
+    if (!canSend) return;
+    const asked = question.trim();
+
+    startTransition(async () => {
+      try {
+        const conversationId = await startConversation(scope === LIBRARY ? null : scope, modelId);
+        setPendingQuestion(conversationId, asked);
+        router.push(`/conversations/${conversationId}`);
+      } catch {
+        toast.error("Impossible d'ouvrir la conversation.");
+      }
+    });
+  }
+
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        submit();
+      }}
+      className={cn(
+        "flex flex-col gap-2.5 rounded-3xl border bg-card p-3.5 pb-2.5 shadow-md transition-colors focus-within:border-ring dark:bg-input/30",
+        disabled && "bg-muted shadow-none",
+      )}
+    >
+      <label htmlFor="home-question" className="sr-only">Votre question</label>
+      <textarea
+        id="home-question"
+        rows={disabled ? 1 : 3}
+        value={question}
+        disabled={disabled}
+        onChange={(event) => setQuestion(event.target.value)}
+        onKeyDown={(event) => {
+          // Enter sends, Shift+Enter goes to the line; not while an IME composes a character.
+          if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+            event.preventDefault();
+            submit();
+          }
+        }}
+        placeholder={disabled
+          ? "Posez une question dès que vos premiers documents sont prêts…"
+          : "Posez une question, Bebert répond à partir de vos documents, sources à l'appui…"}
+        className="max-h-60 resize-none bg-transparent px-1.5 py-1 text-base leading-relaxed outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed"
+      />
+
+      <div className="flex flex-wrap items-center gap-2">
+        {!disabled && (
+          <>
+            <Select value={scope} onValueChange={setScope}>
+              <SelectTrigger aria-label="Chercher dans" size="sm" className="h-8 max-w-56 min-w-0 rounded-full text-xs">
+                <Library className="size-3.5 shrink-0" aria-hidden />
+                <SelectValue>
+                  <TruncatedText>{projectName ?? "Toute ma bibliothèque"}</TruncatedText>
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={LIBRARY}>Toute ma bibliothèque</SelectItem>
+                {projects.map((project) => (
+                  <SelectItem key={project.id} value={project.id}>
+                    <TruncatedText>{project.name}</TruncatedText>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+
+            <AIModelSelector
+              providerId={model.providerId}
+              modelName={model.modelName}
+              providers={providersModels}
+              disabled={pending}
+              locked={false}
+              onProviderChange={selectProvider}
+              onModelChange={(modelName) => setModel((current) => ({ ...current, modelName }))}
+            />
+          </>
+        )}
+
+        <Button
+          type="submit"
+          variant="signal"
+          size="icon-lg"
+          className="ml-auto size-10 rounded-full"
+          disabled={!canSend}
+          aria-label="Envoyer la question"
+        >
+          <ArrowUp className="size-5" />
+        </Button>
+      </div>
+    </form>
+  );
+}
