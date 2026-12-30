@@ -45,7 +45,7 @@ describe("safeNext", () => {
   });
 
   it("replaces another site or a missing value with the home page", () => {
-    for (const next of [undefined, "", "https://evil.com", "//evil.com", "/\\evil.com", "evil.com"]) {
+    for (const next of [undefined, "", "https://evil.com", "//evil.com", "/\\evil.com", "evil.com", "/\t/evil.com", "/\n/evil.com"]) {
       assert.equal(safeNext(next), "/", String(next));
     }
   });

