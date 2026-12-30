@@ -1,29 +1,43 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { AnimatePresence, motion } from "motion/react";
 
-import { CHAT_STEPS, type ChatStep } from "@/lib/ai/chat/steps";
+import { TruncatedText } from "@/components/ui/truncated-text";
+import { chatStepLabel, type ChatStep } from "@/lib/ai/chat/steps";
+
+const BEBERT_SIZE = 24;
+
+// Not in the page's first load; the same room while it loads.
+export const ChatBebert = dynamic(() => import("@/components/brand/Bebert").then((module) => module.Bebert), {
+  ssr: false,
+  loading: () => <span className="inline-block size-6 shrink-0" />,
+});
 
 type ChatProgressProps = {
   step: ChatStep;
 };
 
 /**
- * Current step of the answer being prepared: each new step wipes the previous one out from left to right.
+ * Current step of the answer being prepared, with Bebert thinking or reading: each new step wipes the previous one
+ * out from left to right.
  */
 export function ChatProgress({ step }: ChatProgressProps) {
+  const label = chatStepLabel(step);
+
   return (
-    <div role="status" aria-live="polite" className="text-sm">
+    <div role="status" aria-live="polite" className="flex min-w-0 items-center gap-2 text-sm">
+      <ChatBebert expression={step.key === "READING" ? "reading" : "thinking"} size={BEBERT_SIZE} className="shrink-0" />
       <AnimatePresence mode="wait" initial={false}>
         <motion.span
-          key={step}
-          className="chat-progress-shimmer inline-block"
+          key={label}
+          className="chat-progress-shimmer min-w-0"
           initial={{ clipPath: "inset(0 100% 0 0)" }}
           animate={{ clipPath: "inset(0 0% 0 0)" }}
           exit={{ clipPath: "inset(0 0 0 100%)" }}
           transition={{ duration: 0.3, ease: "easeInOut" }}
         >
-          {CHAT_STEPS[step]}…
+          <TruncatedText>{`${label}…`}</TruncatedText>
         </motion.span>
       </AnimatePresence>
     </div>

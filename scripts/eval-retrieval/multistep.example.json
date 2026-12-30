@@ -1,0 +1,10 @@
+[
+  {
+    "question": "Quelles différences entre le contrat de location de 2025 et son avenant de 2026 ?",
+    "expectedDocumentIds": ["00000000-0000-0000-0000-000000000001", "00000000-0000-0000-0000-000000000002"]
+  },
+  {
+    "question": "Quels documents importés en 2026 parlent de la garantie décennale ?",
+    "expectedDocumentIds": ["00000000-0000-0000-0000-000000000003"]
+  }
+]

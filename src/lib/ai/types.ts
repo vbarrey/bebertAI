@@ -37,8 +37,11 @@ export interface ChatChunk {
 // One NDJSON line of /api/chat: progress steps until the answer starts, then its content.
 export type ChatStreamEvent =
   | { type: "step"; step: ChatStep }
+  // Cumulative: each one replaces the previous list.
   | { type: "sources"; sources: ChatSource[] }
   | { type: "content"; content: string }
+  // Drops the text of this turn so far: the model went on with tool calls.
+  | { type: "content_reset" }
   // The answer failed: why, in words for the user.
   | { type: "error"; message: string };
 

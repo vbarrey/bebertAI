@@ -38,16 +38,20 @@ type Provider = {
 type Props = {
   initialValues: RetrievalParameters;
   providers: readonly Provider[];
+  // The enabled models able to rerank.
+  rerankProviders: readonly Provider[];
   onSave: (values: RetrievalParameters) => Promise<void>;
 };
 
 // Select value of the default: an empty translation model means the conversation model.
 const CONVERSATION_MODEL = "conversation";
+const NO_RERANKER = "none";
 const SEPARATOR = "|";
 
 export function RetrievalPipelineForm({
   initialValues,
   providers,
+  rerankProviders,
   onSave,
 }: Props) {
   const [values, setValues] = useState(initialValues);
@@ -72,6 +76,18 @@ export function RetrievalPipelineForm({
       : { providerId: value.slice(0, index), modelName: value.slice(index + SEPARATOR.length) };
 
     setHybrid({ translation: next });
+  }
+
+  const { rerank } = values;
+  const rerankValue = rerank.providerId && rerank.modelName ? `${rerank.providerId}${SEPARATOR}${rerank.modelName}` : NO_RERANKER;
+
+  function setRerank(value: string) {
+    const index = value.indexOf(SEPARATOR);
+    const next = value === NO_RERANKER
+      ? { providerId: "", modelName: "" }
+      : { providerId: value.slice(0, index), modelName: value.slice(index + SEPARATOR.length) };
+
+    setValues({ ...values, rerank: { ...rerank, ...next } });
   }
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -296,6 +312,55 @@ export function RetrievalPipelineForm({
           modèle multilingue suffit.
         </FieldDescription>
       </Field>
+
+      <div className="grid grid-cols-2 gap-4">
+        <Field>
+          <FieldLabel htmlFor="pipeline-rerank-model">Reranker</FieldLabel>
+
+          <Select value={rerankValue} onValueChange={setRerank}>
+            <SelectTrigger id="pipeline-rerank-model">
+              <SelectValue />
+            </SelectTrigger>
+
+            <SelectContent>
+              <SelectItem value={NO_RERANKER}>Aucun</SelectItem>
+
+              {rerankProviders.map((provider) => (
+                <SelectGroup key={provider.id}>
+                  <SelectSeparator />
+                  <SelectLabel>{provider.name}</SelectLabel>
+
+                  {provider.models.map((model) => (
+                    <SelectItem key={model.id} value={`${provider.id}${SEPARATOR}${model.name}`}>
+                      {model.displayName ?? model.name}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              ))}
+            </SelectContent>
+          </Select>
+        </Field>
+
+        <Field>
+          <FieldLabel htmlFor="pipeline-rerank-candidates">Candidats du reranker</FieldLabel>
+
+          <Input
+            id="pipeline-rerank-candidates"
+            type="number"
+            min={1}
+            max={100}
+            step={1}
+            disabled={rerankValue === NO_RERANKER}
+            value={rerank.candidates}
+            onChange={(event) => setValues({ ...values, rerank: { ...rerank, candidates: event.target.valueAsNumber } })}
+          />
+        </Field>
+      </div>
+
+      <FieldDescription>
+        Le reranker relit les candidats retrouvés et garde les plus pertinents, selon le nombre de résultats.
+        Un appel de plus par recherche ; en cas d&apos;erreur, l&apos;ordre de la recherche est gardé.
+      </FieldDescription>
 
       {error && (
         <p className="text-sm text-destructive">

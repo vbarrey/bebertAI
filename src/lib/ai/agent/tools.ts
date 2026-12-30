@@ -1,0 +1,286 @@
+import type { Prisma } from "@prisma/client";
+import { z } from "zod";
+
+import type { ToolCall, ToolDefinition, ToolResult } from "@/lib/ai/tools";
+import type { ChatSource } from "@/lib/ai/types";
+import type { PipelineParameters } from "@/lib/pipeline/parameters";
+import { prisma } from "@/lib/prisma";
+import { joinChunks, type Excerpt } from "@/lib/rag/context";
+import { documentScopeWhere, getConversationScope } from "@/lib/rag/retrieval/document-scope";
+import { searchDocuments, type PipelineModel } from "@/lib/rag/retrieval/search";
+import { formatDocumentList, formatExcerpts } from "./prompt";
+
+// About 6 000 tokens of French text: what lire_document returns at most.
+export const TOOL_RESULT_MAX_CHARS = 24_000;
+const PREVIEW_LENGTH = 300;
+const MAX_LISTED = 50;
+const MAX_QUERY_LENGTH = 500;
+
+/** Set by the server from the conversation, never from the model's input. */
+export type AgentContext = {
+  conversationId: string;
+  // The owner of the conversation, checked by the chat route: their collection.
+  userId: string;
+  parameters: PipelineParameters;
+  // The conversation's small model; the pipeline's when unset.
+  translationModel?: PipelineModel;
+};
+
+export type SearchDocuments = typeof searchDocuments;
+
+function excerptPreview(text: string): string {
+  const flat = text.replace(/\s+/g, " ").trim();
+  return flat.length > PREVIEW_LENGTH ? `${flat.slice(0, PREVIEW_LENGTH).trimEnd()}…` : flat;
+}
+
+/**
+ * The excerpts given to the model over the whole answer (first pass, then tools), numbered once: the "[n]" of the
+ * answer stay valid for the sources shown.
+ */
+export class SourceRegistry {
+  readonly excerpts: Excerpt[] = [];
+
+  /** Their 1-based numbers; an excerpt already given keeps its own. */
+  add(excerpts: Excerpt[]): { number: number; excerpt: Excerpt }[] {
+    return excerpts.map((excerpt) => {
+      const known = this.excerpts.findIndex((other) => other.documentId === excerpt.documentId && other.text === excerpt.text);
+      if (known >= 0) return { number: known + 1, excerpt };
+
+      this.excerpts.push(excerpt);
+      return { number: this.excerpts.length, excerpt };
+    });
+  }
+
+  get(number: number): Excerpt | undefined {
+    return this.excerpts[number - 1];
+  }
+
+  sources(): ChatSource[] {
+    return this.excerpts.map(({ documentId, documentName, chunkId, chunkPage, text }) => ({
+      documentId,
+      documentName,
+      chunkId,
+      pageNumber: chunkPage,
+      preview: excerptPreview(text),
+    }));
+  }
+}
+
+// Not z.iso.date(): its long pattern would go to the model with every question.
+const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => !Number.isNaN(Date.parse(value)), "Date invalide");
+const filters = {
+  projet: z.string().min(1).optional().describe("Nom d'un projet : ses documents seulement."),
+  depuis: date.optional().describe("Documents importés à partir de cette date (AAAA-MM-JJ)."),
+  jusqua: date.optional().describe("Documents importés jusqu'à cette date incluse (AAAA-MM-JJ)."),
+  types: z.array(z.string().min(1)).optional().describe("Formats acceptés, par exemple PDF, DOCX, TXT."),
+};
+
+const inputs = {
+  rechercher: z.object({
+    requete: z.string().min(1).max(MAX_QUERY_LENGTH).describe("Ce qu'il faut chercher, en langage courant."),
+    ...filters,
+  }),
+  lister_documents: z.object({
+    nom: z.string().min(1).optional().describe("Partie du nom du document."),
+    ...filters,
+    tri: z.enum(["recent", "ancien", "nom"]).default("recent"),
+    limite: z.number().int().min(1).max(MAX_LISTED).default(20),
+  }),
+  lire_document: z.object({
+    id: z.string().min(1).describe("Identifiant du document, donné par les autres outils."),
+    page: z.number().int().min(1).optional().describe("Lire à partir de cette page."),
+    autourExtrait: z.number().int().min(1).optional().describe("Lire autour de cet extrait déjà donné (son numéro)."),
+  }),
+};
+
+type ToolName = keyof typeof inputs;
+
+const descriptions: Record<ToolName, string> = {
+  rechercher: "Recherche des extraits pertinents dans les documents de l'utilisateur. Renvoie des extraits numérotés à citer.",
+  lister_documents: "Liste les documents de l'utilisateur (identifiant, nom, format, date d'import, projets), filtrés et triés.",
+  lire_document: "Lit la suite d'un document, à partir d'une page ou autour d'un extrait déjà donné. Renvoie des extraits numérotés à citer.",
+};
+
+function jsonSchema(schema: z.ZodType): Record<string, unknown> {
+  const json: Record<string, unknown> = z.toJSONSchema(schema, { io: "input" });
+  delete json.$schema;
+  return json;
+}
+
+export const AGENT_TOOLS: ToolDefinition[] = (Object.keys(inputs) as ToolName[]).map((name) => ({
+  name,
+  description: descriptions[name],
+  inputSchema: jsonSchema(inputs[name]),
+}));
+
+/** The documents of the conversation scope, narrowed by the model's filters (which can never widen it). */
+async function scopedWhere(context: AgentContext, filter: Partial<z.infer<typeof inputs.lister_documents>>): Promise<Prisma.DocumentWhereInput> {
+  const scope = await getConversationScope(context.conversationId);
+  if (!scope || scope.userId !== context.userId) return { id: { in: [] } };
+
+  const { projet, depuis, jusqua, types, nom } = filter;
+  const inProject = { name: projet, userId: scope.userId };
+
+  return {
+    AND: [
+      documentScopeWhere(scope),
+      projet ? { OR: [{ ownerProject: inProject }, { projects: { some: { project: inProject } } }] } : {},
+      depuis || jusqua ? {
+        createdAt: {
+          ...(depuis ? { gte: new Date(`${depuis}T00:00:00.000Z`) } : {}),
+          ...(jusqua ? { lte: new Date(`${jusqua}T23:59:59.999Z`) } : {}),
+        },
+      } : {},
+      types?.length ? { format: { in: types.map((type) => type.toUpperCase()) } } : {},
+      nom ? { displayName: { contains: nom } } : {},
+    ],
+  };
+}
+
+async function rechercher(input: z.infer<typeof inputs.rechercher>, context: AgentContext, sources: SourceRegistry, search: SearchDocuments): Promise<string> {
+  const documents = await prisma.document.findMany({ where: await scopedWhere(context, input), select: { id: true } });
+  const excerpts = await search({
+    query: input.requete,
+    documentIds: documents.map((document) => document.id),
+    userId: context.userId,
+    parameters: context.parameters,
+    translationModel: context.translationModel,
+  });
+
+  if (excerpts.length === 0) return "Aucun extrait trouvé.";
+
+  // The most relevant first, as many as TOOL_RESULT_MAX_CHARS holds (the first one cut if it is longer alone).
+  const kept: Excerpt[] = [];
+  let length = 0;
+  for (const excerpt of excerpts) {
+    if (length + excerpt.text.length > TOOL_RESULT_MAX_CHARS) {
+      if (kept.length === 0) kept.push({ ...excerpt, text: excerpt.text.slice(0, TOOL_RESULT_MAX_CHARS) });
+      break;
+    }
+    kept.push(excerpt);
+    length += excerpt.text.length;
+  }
+
+  return formatExcerpts(sources.add(kept));
+}
+
+async function listerDocuments(input: z.infer<typeof inputs.lister_documents>, context: AgentContext): Promise<string> {
+  const documents = await prisma.document.findMany({
+    where: await scopedWhere(context, input),
+    orderBy: input.tri === "nom" ? { displayName: "asc" } : { createdAt: input.tri === "recent" ? "desc" : "asc" },
+    take: input.limite,
+    select: {
+      id: true, displayName: true, format: true, createdAt: true,
+      ownerProject: { select: { name: true } },
+      projects: { select: { project: { select: { name: true } } } },
+    },
+  });
+
+  if (documents.length === 0) return "Aucun document.";
+
+  return formatDocumentList(documents.map((document) => {
+    const projects = [document.ownerProject?.name, ...document.projects.map(({ project }) => project.name)].filter(Boolean);
+    return [
+      `id: ${document.id}`,
+      `nom: ${document.displayName}`,
+      `format: ${document.format}`,
+      `importé le ${document.createdAt.toISOString().slice(0, 10)}`,
+      `projets: ${projects.length > 0 ? projects.join(", ") : "aucun"}`,
+    ].join(" | ");
+  }));
+}
+
+async function lireDocument(input: z.infer<typeof inputs.lire_document>, context: AgentContext, sources: SourceRegistry): Promise<ToolResultBody> {
+  const document = await prisma.document.findFirst({
+    where: { AND: [await scopedWhere(context, {}), { id: input.id }] },
+    select: { id: true, displayName: true },
+  });
+
+  if (!document) return { content: "Document introuvable.", isError: true };
+
+  let from: Prisma.ChunkWhereInput = {};
+  if (input.autourExtrait !== undefined) {
+    const excerpt = sources.get(input.autourExtrait);
+    if (excerpt?.documentId !== document.id) return { content: `L'extrait ${input.autourExtrait} ne vient pas de ce document.`, isError: true };
+
+    const chunk = await prisma.chunk.findFirst({ where: { id: excerpt.chunkId, documentId: document.id }, select: { position: true } });
+    // A little before the excerpt: its beginning and what leads to it.
+    from = { position: { gte: Math.max(0, (chunk?.position ?? 0) - 2) } };
+  } else if (input.page !== undefined) {
+    from = { pageNumber: { gte: input.page } };
+  }
+
+  const chunks = await prisma.chunk.findMany({
+    where: { documentId: document.id, ...from },
+    orderBy: { position: "asc" },
+    // More than TOOL_RESULT_MAX_CHARS holds whatever the chunk size.
+    take: 200,
+    select: { id: true, position: true, pageNumber: true, text: true },
+  });
+
+  if (chunks.length === 0) return { content: "Aucun texte à cet endroit du document.", isError: true };
+
+  const first = chunks[0]!;
+  const excerpt: Excerpt = {
+    documentId: document.id,
+    documentName: document.displayName,
+    chunkId: first.id,
+    chunkPage: first.pageNumber,
+    firstPage: first.pageNumber,
+    lastPage: first.pageNumber,
+    lastPosition: first.position,
+    text: first.text,
+    score: 0,
+  };
+  let truncated = chunks.length === 200;
+
+  for (const chunk of chunks.slice(1)) {
+    if (excerpt.text.length >= TOOL_RESULT_MAX_CHARS) {
+      truncated = true;
+      break;
+    }
+    excerpt.text = excerpt.lastPage === chunk.pageNumber ? joinChunks(excerpt.text, chunk.text) : `${excerpt.text}\n\n${chunk.text}`;
+    excerpt.lastPage = chunk.pageNumber;
+    excerpt.lastPosition = chunk.position;
+  }
+
+  if (excerpt.text.length > TOOL_RESULT_MAX_CHARS) {
+    excerpt.text = excerpt.text.slice(0, TOOL_RESULT_MAX_CHARS);
+    truncated = true;
+  }
+
+  const next = excerpt.lastPage === null ? "" : ` : relis à partir de la page ${excerpt.lastPage} pour la suite`;
+  return { content: formatExcerpts(sources.add([excerpt])) + (truncated ? `\n\nLa suite du document n'est pas affichée${next}.` : "") };
+}
+
+type ToolResultBody = Omit<ToolResult, "callId">;
+
+/**
+ * Runs a tool asked by the model, in the conversation scope only. Never throws: a bad input, an unknown document or a
+ * failure is answered to the model as an error, so it can carry on.
+ */
+export async function runTool(call: ToolCall, context: AgentContext, sources: SourceRegistry, search: SearchDocuments = searchDocuments): Promise<ToolResult> {
+  const body = async (): Promise<ToolResultBody> => {
+    if (!Object.hasOwn(inputs, call.name)) return { content: `Outil inconnu : ${call.name}.`, isError: true };
+
+    const name = call.name as ToolName;
+    const parsed = inputs[name].safeParse(call.input);
+    if (!parsed.success) return { content: `Arguments invalides : ${z.prettifyError(parsed.error)}`, isError: true };
+
+    switch (name) {
+      case "rechercher":
+        return { content: await rechercher(parsed.data as z.infer<typeof inputs.rechercher>, context, sources, search) };
+      case "lister_documents":
+        return { content: await listerDocuments(parsed.data as z.infer<typeof inputs.lister_documents>, context) };
+      case "lire_document":
+        return lireDocument(parsed.data as z.infer<typeof inputs.lire_document>, context, sources);
+    }
+  };
+
+  try {
+    return { callId: call.id, ...(await body()) };
+  } catch (error) {
+    console.error(`[agent] tool ${call.name} failed`, error);
+    return { callId: call.id, content: "L'outil a échoué : réessaie autrement ou réponds avec ce que tu sais.", isError: true };
+  }
+}

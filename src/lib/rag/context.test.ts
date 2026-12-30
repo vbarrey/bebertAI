@@ -15,10 +15,11 @@ const chunk = (fields: Partial<RetrievedChunk> & Pick<RetrievedChunk, "position"
     ...fields,
 });
 
-const buildRagContext = (chunks: RetrievedChunk[]) => formatExcerpts(buildExcerpts(chunks));
+const buildRagContext = (chunks: RetrievedChunk[]) =>
+    formatExcerpts(buildExcerpts(chunks).map((excerpt, index) => ({ number: index + 1, excerpt })));
 
 // Context without the instructions paragraphs, before and after the excerpts.
-const excerpts = (context: string) => context.slice(context.indexOf("### "), context.lastIndexOf("\n\nDans ta réponse"));
+const excerpts = (context: string) => context.slice(context.indexOf('<document extrait="1" '), context.lastIndexOf("\n\nDans ta réponse"));
 
 describe("joinChunks", () => {
     it("rebuilds the original text from the chunker output", async () => {
@@ -55,8 +56,8 @@ describe("buildRagContext", () => {
 
         assert.equal(
             excerpts(context),
-            "### Extrait 1 — Catalogue Celtaquatre.pdf, pages 12 à 13\n\n" +
-            "Début de la page 12. Fin de la page 12, partie commune avec la suite.\n\nPage 13.",
+            '<document extrait="1" id="catalogue" nom="Catalogue Celtaquatre.pdf" pages="12-13">\n' +
+            "Début de la page 12. Fin de la page 12, partie commune avec la suite.\n\nPage 13.\n</document>",
         );
     });
 
@@ -69,9 +70,9 @@ describe("buildRagContext", () => {
 
         assert.equal(
             excerpts(context),
-            "### Extrait 1 — Catalogue Celtaquatre.pdf, page 12\n\nTrès pertinent\n\n" +
-            "### Extrait 2 — char.png\n\nImage\n\n" +
-            "### Extrait 3 — Catalogue Celtaquatre.pdf, page 12\n\nPeu pertinent",
+            '<document extrait="1" id="catalogue" nom="Catalogue Celtaquatre.pdf" page="12">\nTrès pertinent\n</document>\n\n' +
+            '<document extrait="2" id="photo" nom="char.png">\nImage\n</document>\n\n' +
+            '<document extrait="3" id="catalogue" nom="Catalogue Celtaquatre.pdf" page="12">\nPeu pertinent\n</document>',
         );
     });
 

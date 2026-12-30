@@ -31,6 +31,23 @@ function noThinking(modelName: string): Pick<Anthropic.MessageStreamParams, "thi
 }
 
 /**
+ * The thinking and output settings of a request, the same with or without tools: adaptive thinking with `think`, else
+ * noThinking; the JSON format, when asked, joins the output settings.
+ */
+function thinkingParams(input: { modelName: string; think?: boolean; format?: Record<string, unknown> }): Pick<Anthropic.MessageStreamParams, "thinking" | "output_config"> {
+  const { thinking, output_config } = input.think ? { thinking: { type: "adaptive" as const }, output_config: undefined } : noThinking(input.modelName);
+  // Claude requires every object of the schema to close its properties.
+  const format = input.format
+    ? { format: { type: "json_schema" as const, schema: { additionalProperties: false, ...input.format } } }
+    : {};
+
+  return {
+    ...(thinking ? { thinking } : {}),
+    ...(output_config || input.format ? { output_config: { ...output_config, ...format } } : {}),
+  };
+}
+
+/**
  * The system messages go to the system prompt. The temperature is not sent: current Claude models refuse it.
  */
 export function toAnthropicChatRequest(input: ChatRequestInput): Anthropic.MessageStreamParams {
@@ -39,12 +56,6 @@ export function toAnthropicChatRequest(input: ChatRequestInput): Anthropic.Messa
     .map((message) => message.content)
     .join("\n\n");
 
-  const { thinking, output_config } = input.think ? { thinking: { type: "adaptive" as const }, output_config: undefined } : noThinking(input.modelName);
-  // Claude requires every object of the schema to close its properties.
-  const format = input.format
-    ? { format: { type: "json_schema" as const, schema: { additionalProperties: false, ...input.format } } }
-    : {};
-
   return {
     model: input.modelName,
     max_tokens: input.maxTokens ?? DEFAULT_MAX_TOKENS,
@@ -52,8 +63,7 @@ export function toAnthropicChatRequest(input: ChatRequestInput): Anthropic.Messa
     messages: input.messages
       .filter((message) => message.role !== "system")
       .map((message) => ({ role: message.role as "user" | "assistant", content: message.content })),
-    ...(thinking ? { thinking } : {}),
-    ...(output_config || input.format ? { output_config: { ...output_config, ...format } } : {}),
+    ...thinkingParams(input),
   };
 }
 
@@ -110,6 +120,6 @@ export function toAnthropicToolRequest(input: ToolChatRequest): Anthropic.Messag
       input_schema: tool.inputSchema as Anthropic.Tool.InputSchema,
     })),
     tool_choice: { type: input.toolChoice ?? "auto" },
-    ...(input.think ? { thinking: { type: "adaptive" } } : {}),
+    ...thinkingParams(input),
   };
 }

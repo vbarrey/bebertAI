@@ -95,6 +95,31 @@ describe("Anthropic tool calling", () => {
         ]);
     });
 
+    it("without think, the same thinking settings as without tools; a previous turn sent back unchanged", () => {
+        const written = [
+            { type: "thinking", thinking: "…", signature: "sig" },
+            { type: "tool_use", id: "toolu_1", name: "rechercher", input: { requete: "contrat" } },
+        ];
+        const request = (modelName: string, think = false) => toAnthropicToolRequest({
+            modelName,
+            think,
+            tools,
+            messages: [
+                { role: "user", content: "Q" },
+                { role: "assistant", content: "", toolCalls: [call], providerData: written },
+                { role: "tool", results: [{ callId: "toolu_1", content: "ok" }] },
+            ],
+        });
+
+        const haiku = request("claude-haiku-5-5");
+        assert.deepEqual([haiku.thinking, haiku.output_config], [{ type: "disabled" }, { effort: "low" }]);
+        assert.deepEqual(haiku.messages[1], { role: "assistant", content: written });
+        assert.deepEqual(request("claude-sonnet-5-5").thinking, { type: "between_tools" });
+        assert.deepEqual([request("claude-opus-5-5").thinking, request("claude-opus-5-5").output_config], [undefined, { effort: "low" }]);
+        assert.deepEqual([request("claude-sonnet-4-6").thinking, request("claude-sonnet-4-6").output_config], [undefined, undefined]);
+        assert.deepEqual(request("claude-haiku-5-5", true).thinking, { type: "adaptive" });
+    });
+
     it("announces the tools capability on every Claude model", () => {
         const model = { id: "claude-opus-5-5", display_name: "Claude Opus 5.5" } as Anthropic.ModelInfo;
         assert.deepEqual(toAppModel(model).capabilities, ["GENERATION", "TOOLS"]);

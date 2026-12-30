@@ -111,7 +111,7 @@ export function MessageList({ messages, isStreaming, hasIndexedDocuments, onAskA
                         <p className="text-sm italic text-muted-foreground">Réponse interrompue.</p>
                       )}
 
-                      {message.sources && <ChatSources sources={message.sources} />}
+                      <ChatSources sources={message.sources ?? []} content={message.content} done={isDone} />
 
                       {isDone && (
                         <div className="mt-2 -ml-2 flex items-center gap-1 text-muted-foreground">

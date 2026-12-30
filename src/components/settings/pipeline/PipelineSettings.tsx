@@ -23,6 +23,7 @@ import { ChunkingPipelineForm } from "./forms/ChunkingPipelineForm";
 import { EmbeddingPipelineForm } from "./forms/EmbeddingPipelineForm";
 import { RetrievalPipelineForm } from "./forms/RetrievalPipelineForm";
 import { GenerationPipelineForm } from "./forms/GenerationPipelineForm";
+import { AgentPipelineForm } from "./forms/AgentPipelineForm";
 
 import {
   AlertDialog,
@@ -58,12 +59,17 @@ type Props = {
   // The models able to answer (generation, translation) and the ones able to embed.
   generationProviders: readonly Provider[];
   embeddingProviders: readonly Provider[];
+  // The models able to rerank, and the ones able to call tools (agent mode).
+  rerankProviders: readonly Provider[];
+  toolProviders: readonly Provider[];
   ocrLanguages: readonly string[];
   // Documents of every user to index again after an extraction, chunking or embedding change.
   indexedDocuments: number;
 };
 
-export function PipelineSettings({ initialConfig, generationProviders, embeddingProviders, ocrLanguages, indexedDocuments }: Props) {
+export function PipelineSettings({
+  initialConfig, generationProviders, embeddingProviders, rerankProviders, toolProviders, ocrLanguages, indexedDocuments,
+}: Props) {
   const router = useRouter();
   const [parameters, setParameters] = useState(initialConfig.parameters);
 
@@ -73,6 +79,8 @@ export function PipelineSettings({ initialConfig, generationProviders, embedding
   const [confirmReindex, setConfirmReindex] = useState<((confirmed: boolean) => void) | null>(null);
 
   const someExpanded = expandedCardId !== null;
+  // Answering models only: an embedding model may report tools too.
+  const toolModelIds = new Set(toolProviders.flatMap((provider) => provider.models.map((model) => model.id)));
 
   async function updateStep<K extends keyof PipelineParameters>(
     step: K,
@@ -258,6 +266,7 @@ export function PipelineSettings({ initialConfig, generationProviders, embedding
           <RetrievalPipelineForm
             initialValues={parameters.retrieval}
             providers={generationProviders}
+            rerankProviders={rerankProviders}
             onSave={(values) => updateStep("retrieval", values)}
           />
         </div>
@@ -275,11 +284,19 @@ export function PipelineSettings({ initialConfig, generationProviders, embedding
         y: 83.33,
       },
       content: (
-        <div>
+        <div className="space-y-8">
           <GenerationPipelineForm
             initialValues={parameters.generation}
             providers={generationProviders}
             onSave={(values) => updateStep("generation", values)}
+          />
+
+          <AgentPipelineForm
+            initialValues={parameters.agent}
+            toolModels={generationProviders.flatMap((provider) => provider.models
+              .filter((model) => toolModelIds.has(model.id))
+              .map((model) => model.displayName ?? model.name))}
+            onSave={(values) => updateStep("agent", values)}
           />
         </div>
       ),
