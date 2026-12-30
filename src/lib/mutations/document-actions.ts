@@ -83,7 +83,7 @@ async function indexDocument(userId: string, documentId: string): Promise<{ inde
       return job;
     });
 
-    await enqueueIndexingJob(indexingJob.id, await getPipelineConfig(userId));
+    await enqueueIndexingJob(indexingJob.id, await getPipelineConfig());
 
     return { indexingJobId: indexingJob.id };
   } catch (error) {
@@ -120,7 +120,7 @@ async function reindexDocument(userId: string, documentId: string): Promise<{ in
       return indexingJob;
     }
 
-    await enqueueIndexingJob(indexingJob.id, await getPipelineConfig(userId));
+    await enqueueIndexingJob(indexingJob.id, await getPipelineConfig());
 
     return { indexingJobId: indexingJob.id };
   } catch (error) {

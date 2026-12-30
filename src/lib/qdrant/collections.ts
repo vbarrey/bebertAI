@@ -1,3 +1,5 @@
+import { IndexingStatus } from "@prisma/client";
+
 import { prisma } from "@/lib/prisma";
 
 import { qdrant } from "./client";
@@ -90,4 +92,31 @@ export async function adoptLegacyChunksCollection(): Promise<void> {
     actions: [{ create_alias: { collection_name: LEGACY_COLLECTION, alias_name: name } }],
   });
   console.log(`Collection "${LEGACY_COLLECTION}" reprise comme "${name}".`);
+}
+
+/**
+ * The users who have documents but none indexed nor being indexed: their collection, if any, only holds vectors of a
+ * pipeline gone since (another user's embedding before the instance configuration, failed runs).
+ */
+export async function usersWithOnlyStaleVectors(): Promise<string[]> {
+  const users = await prisma.user.findMany({
+    where: {
+      documents: {
+        some: {},
+        none: { indexingStatus: { in: [IndexingStatus.PROCESSED, IndexingStatus.PENDING, IndexingStatus.PROCESSING] } },
+      },
+    },
+    select: { id: true },
+  });
+  return users.map(({ id }) => id);
+}
+
+/**
+ * Deletes the collections of usersWithOnlyStaleVectors: searched with a vector of the instance's embedding model, they
+ * would answer with unrelated chunks, or fail on another dimension. Runs at start-up; always true, nothing to remember.
+ */
+export async function dropStaleChunksCollections(): Promise<void> {
+  for (const userId of await usersWithOnlyStaleVectors()) {
+    await deleteChunksCollection(userId);
+  }
 }

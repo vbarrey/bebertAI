@@ -20,7 +20,6 @@ let projects: typeof import("@/lib/queries/project");
 let documents: typeof import("@/lib/queries/document");
 let scope: typeof import("@/lib/rag/retrieval/document-scope");
 let providers: typeof import("@/lib/queries/aiProvider");
-let runtime: typeof import("@/lib/pipeline/runtime");
 let drive: typeof import("@/lib/google-drive/auth");
 let encryption: typeof import("@/lib/encryption");
 let documentMutations: typeof import("@/lib/mutations/document");
@@ -61,7 +60,6 @@ describe("ownership: a user sees nothing of another user's", () => {
     documents = await import("@/lib/queries/document");
     scope = await import("@/lib/rag/retrieval/document-scope");
     providers = await import("@/lib/queries/aiProvider");
-    runtime = await import("@/lib/pipeline/runtime");
     drive = await import("@/lib/google-drive/auth");
     encryption = await import("@/lib/encryption");
     documentMutations = await import("@/lib/mutations/document");
@@ -121,56 +119,35 @@ describe("ownership: a user sees nothing of another user's", () => {
     assert.deepEqual(await scope.getSearchableDocumentIds("unknown"), []);
   });
 
-  it("providers: each user sees and manages their own only", async () => {
-    const model = {
-      name: "m", enabled: true,
-      capabilities: { connectOrCreate: { where: { name: "GENERATION" as const }, create: { name: "GENERATION" as const } } },
-    };
-    const alices = await prisma.aIProvider.create({
-      data: { userId: a.user.id, type: "ANTHROPIC", source: "REMOTE", name: "Anthropic", configuration: {}, models: { create: model } },
-    });
-    const bobs = await prisma.aIProvider.create({
-      data: { userId: b.user.id, type: "ANTHROPIC", source: "REMOTE", name: "Anthropic", configuration: {}, models: { create: model } },
+  it("providers: the instance's, the same for every user, without configuration", async () => {
+    const provider = await prisma.aIProvider.create({
+      data: {
+        type: "ANTHROPIC", source: "REMOTE", name: "Anthropic", configuration: { apiKey: "sk-ant-secret-key-1234" },
+        models: {
+          create: {
+            name: "m", enabled: true,
+            capabilities: { connectOrCreate: { where: { name: "GENERATION" }, create: { name: "GENERATION" } } },
+          },
+        },
+      },
     });
 
-    assert.deepEqual((await providers.getEnableProvidersWithModels(b.user.id, "GENERATION")).map((provider) => provider.id), [bobs.id]);
-    assert.deepEqual((await providers.getEnableProvidersWithModels(a.user.id, "GENERATION")).map((provider) => provider.id), [alices.id]);
+    // The chat model selector takes no user: every user gets this same list.
+    const offered = await providers.getEnableProvidersWithModels("GENERATION");
+    assert.deepEqual(offered.map(({ id, configuration }) => ({ id, configuration })), [{ id: provider.id, configuration: null }]);
+    assert.ok(!JSON.stringify(offered).includes("apiKey"));
     // A chat model is not offered to embed.
-    assert.deepEqual(await providers.getEnableProvidersWithModels(a.user.id, "EMBEDDING"), []);
-
-    // The admin manages their own providers, never another user's.
-    const asAdmin = await providers.getProvidersWithModels({ id: b.user.id, role: "admin" });
-    assert.deepEqual(asAdmin.map(({ id, manageable }) => ({ id, manageable })), [{ id: bobs.id, manageable: true }]);
-  });
-
-  it("pipeline: each user's own, on their own providers only", async () => {
-    const alices = await prisma.aIProvider.findFirstOrThrow({ where: { userId: a.user.id } });
-    const bobsProvider = await prisma.aIProvider.findFirstOrThrow({ where: { userId: b.user.id } });
-
-    // A new pipeline starts unset: no default models.
-    const bobs = (await runtime.getPipelineConfig(b.user.id)).parameters;
-    assert.equal(await prisma.pipelineParameters.count({ where: { userId: b.user.id } }), 1);
-    assert.equal(bobs.generation.providerId, "...");
-    assert.equal(bobs.embedding.providerId, "...");
-
-    const onAlicesProvider = { ...bobs, generation: { ...bobs.generation, providerId: alices.id, modelName: "m" } };
-    await assert.rejects(runtime.updatePipelineParameters(b.user.id, onAlicesProvider), /Fournisseur inconnu/);
-
-    const onOwn = { ...bobs, generation: { ...bobs.generation, providerId: bobsProvider.id, modelName: "m", temperature: 0.2 } };
-    await runtime.updatePipelineParameters(b.user.id, onOwn);
-    assert.equal((await runtime.getPipelineConfig(b.user.id)).parameters.generation.temperature, 0.2);
-    // Alice's pipeline is her own.
-    assert.notEqual((await runtime.getPipelineConfig(a.user.id)).parameters.generation.temperature, 0.2);
+    assert.deepEqual(await providers.getEnableProvidersWithModels("EMBEDDING"), []);
   });
 
   it("pipeline provider: a model gone from the provider or disabled fails with a message saying so", async () => {
     const { getPipelineProvider } = await import("@/lib/pipeline/config");
-    const bobs = await prisma.aIProvider.findFirstOrThrow({ where: { userId: b.user.id } });
-    await prisma.aIModel.create({ data: { providerId: bobs.id, name: "off", enabled: false } });
+    const provider = await prisma.aIProvider.findFirstOrThrow();
+    await prisma.aIModel.create({ data: { providerId: provider.id, name: "off", enabled: false } });
 
     await assert.rejects(getPipelineProvider({ providerId: "...", modelName: "..." }, "génération"), /Pipeline non configuré/);
-    await assert.rejects(getPipelineProvider({ providerId: bobs.id, modelName: "gone" }, "génération"), /n'est plus proposé/);
-    await assert.rejects(getPipelineProvider({ providerId: bobs.id, modelName: "off" }, "génération"), /est désactivé/);
+    await assert.rejects(getPipelineProvider({ providerId: provider.id, modelName: "gone" }, "génération"), /n'est plus proposé/);
+    await assert.rejects(getPipelineProvider({ providerId: provider.id, modelName: "off" }, "génération"), /est désactivé/);
   });
 
   it("a reindex flag only touches the user's own documents", async () => {

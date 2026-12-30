@@ -226,7 +226,7 @@ export async function importDocuments(
 
     if (result.createdJobIds.length > 0) {
         const pipelineConfig =
-            await getPipelineConfig(userId);
+            await getPipelineConfig();
 
         await Promise.all(
             result.createdJobIds.map(

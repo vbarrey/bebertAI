@@ -178,9 +178,9 @@ async function checkCanaries(canary: Canary, manifest: BundleManifest, parameter
     if (agreement < CANARY_MIN_COSINE) {
         throw new BundleError(
             `Ce paquet a été encodé avec le modèle « ${manifest.embedding.model} » (${manifest.embedding.providerType}, dimension ` +
-            `${manifest.embedding.dimension}) ; votre modèle d'embedding « ${embedding.modelName} » donne d'autres vecteurs ` +
-            `(${actual[0]?.length ?? 0} dimensions, similarité ${agreement.toFixed(3)} sous ${CANARY_MIN_COSINE}). Choisissez un ` +
-            `modèle équivalent dans Réglages > Pipeline, puis importez de nouveau.`,
+            `${manifest.embedding.dimension}) ; le modèle d'embedding de l'instance « ${embedding.modelName} » donne d'autres vecteurs ` +
+            `(${actual[0]?.length ?? 0} dimensions, similarité ${agreement.toFixed(3)} sous ${CANARY_MIN_COSINE}). Un administrateur doit choisir un ` +
+            `modèle équivalent dans Administration > Pipeline avant un nouvel import.`,
         );
     }
 }
@@ -288,7 +288,7 @@ export async function runImportJob(jobId: string): Promise<void> {
         await checkChunks(directory, manifest, documents);
         const canary = parseLine(CanarySchema, await readFile(path.join(directory, CANARY_FILE), "utf8"), "Canaris");
 
-        const { parameters } = await getPipelineConfig(job.userId);
+        const { parameters } = await getPipelineConfig();
         await checkCanaries(canary, manifest, parameters);
         await ensureChunksCollection(job.userId, manifest.embedding.dimension);
 

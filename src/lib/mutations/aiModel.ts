@@ -5,8 +5,7 @@ import { z } from "zod";
 import { Capability } from "@prisma/client";
 
 import { prisma } from "@/lib/prisma";
-import { requireUser } from "@/lib/session";
-import { manageableProviders } from "@/lib/ai/provider-access";
+import { requireAdmin } from "@/lib/session";
 
 
 const ModelUpdateSchema = z.object({
@@ -18,10 +17,8 @@ const ModelUpdateSchema = z.object({
 export type ModelUpdateInput = z.input<typeof ModelUpdateSchema>;
 
 export async function updateModel(modelId: string, input: ModelUpdateInput): Promise<{ error: string } | undefined> {
-  const user = await requireUser();
-  // The models of the user's own providers.
-  const manageable = { provider: manageableProviders(user) };
-  if (!(await prisma.aIModel.count({ where: { id: modelId, ...manageable } }))) {
+  await requireAdmin();
+  if (!(await prisma.aIModel.count({ where: { id: modelId } }))) {
     return { error: "Modèle introuvable." };
   }
 
@@ -47,19 +44,14 @@ export async function updateModel(modelId: string, input: ModelUpdateInput): Pro
 }
 
 export async function setModelFavorite(modelId: string, favorite: boolean): Promise<void> {
-  const user = await requireUser();
-  // The models of the user's own providers.
-  const manageable = { provider: manageableProviders(user) };
-  await prisma.aIModel.updateMany({ where: { id: modelId, ...manageable }, data: { favorite } });
+  await requireAdmin();
+  await prisma.aIModel.updateMany({ where: { id: modelId }, data: { favorite } });
   revalidatePath("/settings", "layout");
 }
 
 // Same as a disabled provider, for one of its models.
 export async function setModelEnabled(modelId: string, enabled: boolean): Promise<void> {
-  const user = await requireUser();
-  // The models of the user's own providers.
-  const manageable = { provider: manageableProviders(user) };
-  await prisma.aIModel.updateMany({ where: { id: modelId, ...manageable }, data: { enabled } });
+  await requireAdmin();
+  await prisma.aIModel.updateMany({ where: { id: modelId }, data: { enabled } });
   revalidatePath("/", "layout");
 }
-

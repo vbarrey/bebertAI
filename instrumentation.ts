@@ -14,7 +14,7 @@ export async function register() {
   checkProductionEnv();
 
   const { initializeAI } = await import("@/lib/startup/initialize-ai");
-  const { adoptLegacyChunksCollection } = await import("@/lib/qdrant/collections");
+  const { adoptLegacyChunksCollection, dropStaleChunksCollections } = await import("@/lib/qdrant/collections");
 
   console.log(`[Launch One-Time functions]`);
   await initializeAI();
@@ -22,6 +22,7 @@ export async function register() {
 
   // Qdrant down: tried again at the next start.
   await adoptLegacyChunksCollection().catch((error) => console.error("Reprise de la collection Qdrant impossible :", error));
+  await dropStaleChunksCollections().catch((error) => console.error("Suppression des vecteurs périmés impossible :", error));
 
   const { inviteFirstAdmin } = await import("@/lib/invitations");
 

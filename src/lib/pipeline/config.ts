@@ -27,21 +27,21 @@ export async function getPipelineProvider(
     if (!stored) {
         throw new Error(
             `Pipeline non configuré pour l'étape « ${step} » : provider "${providerId}" inconnu (modèle "${modelName}"). ` +
-            `Configurez-le dans Réglages > Pipeline.`,
+            `L'administrateur doit le configurer (Administration > Pipeline).`,
         );
     }
 
-    // Disabled in the settings: kept by the pipeline or a conversation that picked it before.
+    // Disabled by an admin: kept by the pipeline or a conversation that picked it before.
     if (!stored.enabled) {
-        throw new Error(`Le fournisseur « ${stored.name} » (étape « ${step} ») est désactivé : activez-le dans Réglages > Fournisseurs, ou choisissez-en un autre.`);
+        throw new Error(`Le fournisseur « ${stored.name} » (étape « ${step} ») est désactivé : un administrateur doit l'activer (Administration > Fournisseurs et modèles) ou en choisir un autre.`);
     }
 
     if (!stored.models[0]) {
-        throw new Error(`Le modèle « ${modelName} » (étape « ${step} ») n'est plus proposé par « ${stored.name} » : synchronisez ses modèles dans Réglages > Fournisseurs, ou choisissez-en un autre.`);
+        throw new Error(`Le modèle « ${modelName} » (étape « ${step} ») n'est plus proposé par « ${stored.name} » : un administrateur doit synchroniser ses modèles (Administration > Fournisseurs et modèles) ou en choisir un autre.`);
     }
 
     if (!stored.models[0].enabled) {
-        throw new Error(`Le modèle « ${modelName} » (étape « ${step} ») est désactivé : activez-le dans Réglages > Fournisseurs, ou choisissez-en un autre.`);
+        throw new Error(`Le modèle « ${modelName} » (étape « ${step} ») est désactivé : un administrateur doit l'activer (Administration > Fournisseurs et modèles) ou en choisir un autre.`);
     }
 
     return createProviderClient(stored);

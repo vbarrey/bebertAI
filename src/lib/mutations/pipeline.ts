@@ -4,17 +4,17 @@ import { revalidatePath } from "next/cache";
 
 import type { PipelineParameters } from "@/lib/pipeline/parameters";
 import { updatePipelineParameters } from "@/lib/pipeline/runtime";
-import { requireUser } from "@/lib/session";
+import { requireAdmin } from "@/lib/session";
 
 /**
  * The parameters saved, or why they were refused. Any value can be sent to a server action: they are validated by
  * updatePipelineParameters.
  */
 export async function savePipelineParameters(parameters: unknown): Promise<{ parameters: PipelineParameters } | { error: string }> {
-  const user = await requireUser();
+  await requireAdmin();
 
   try {
-    const { parameters: saved } = await updatePipelineParameters(user.id, parameters);
+    const { parameters: saved } = await updatePipelineParameters(parameters);
     // The setup warning, in the layout of every page, reads the pipeline: shown again from the steps saved.
     revalidatePath("/", "layout");
     return { parameters: saved };

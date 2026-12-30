@@ -7,7 +7,7 @@
  *   npm run bench:throughput -- --compare
  *
  * Needs Redis, Qdrant and the indexing worker running (only one worker: stop `npm run dev`, start `npm run
- * start:worker` from the version to measure). The test user indexes with the first admin's pipeline and providers.
+ * start:worker` from the version to measure). The test user indexes with the instance's pipeline and providers.
  * Results: bench-results/<label>.json.
  */
 import { execFile } from "node:child_process";
@@ -139,9 +139,9 @@ async function main() {
     const pingUrl = argument("ping");
     if (!dir || !label) throw new Error('Usage: npm run bench:throughput -- --dir <dossier> --label <nom> [--ping http://localhost:3000]');
 
-    // The first admin's pipeline, as in bench:indexing.
-    const admin = await prisma.pipelineParameters.findFirstOrThrow({ where: { user: { role: "admin" } }, orderBy: { user: { createdAt: "asc" } } });
-    const modelName = PipelineParametersSchema.parse(JSON.parse(admin.parameters)).embedding.modelName;
+    // The instance's pipeline, as in bench:indexing.
+    const stored = await prisma.pipelineParameters.findUniqueOrThrow({ where: { id: 1 } });
+    const modelName = PipelineParametersSchema.parse(JSON.parse(stored.parameters)).embedding.modelName;
 
     await removeBenchUser(modelName, null);
 
@@ -167,7 +167,6 @@ async function main() {
     if (files.length === 0) throw new Error(`Aucun fichier pris en charge dans ${dir}.`);
 
     const user = await prisma.user.create({ data: { id: randomUUID(), name: "Bench throughput", email: EMAIL, role: "user" } });
-    await prisma.pipelineParameters.create({ data: { userId: user.id, parameters: admin.parameters } });
     for (const file of files) await storeDocumentFile(file.id, file.data);
 
     console.log(`${label}: ${files.length} documents (${(files.reduce((sum, file) => sum + file.fileSize, 0) / 1024 / 1024).toFixed(1)} Mo), ${cpus().length} cœurs.`);
