@@ -16,9 +16,15 @@ export async function savePipelineParameters(
   await requireAdmin();
 
   try {
-    const { parameters: saved, collectionsLeft } = await updatePipelineParameters(parameters);
+    const { parameters: saved, collectionsLeft, imagesToReindex } = await updatePipelineParameters(parameters);
     // The setup warning, in the layout of every page, reads the pipeline: shown again from the steps saved.
     revalidatePath("/", "layout");
+    if (imagesToReindex > 0) {
+      return {
+        parameters: saved,
+        warning: `Modèle de vision enregistré : ${imagesToReindex} image(s) déjà indexée(s) seront relues à la prochaine réindexation (Administration > Indexation), en restant cherchables d'ici là.`,
+      };
+    }
     return collectionsLeft > 0
       ? {
         parameters: saved,

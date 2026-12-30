@@ -6,6 +6,8 @@ import type {
   ExtractedDocument,
 } from "../../types";
 import { buildImageBlocks, type ImageMetadata } from "../indexing-utils";
+import { describeImage, TRUNCATED_WARNING, type DescribeImage } from "../vision";
+import type { ExtractionParameters } from "@/lib/pipeline/parameters";
 
 // EXIF IFD0 tags written by people (Windows Explorer for the XP* ones). Camera, dates and GPS are left out.
 const EXIF_LABELS: Record<number, string> = {
@@ -86,15 +88,23 @@ export function readJpgMetadata(buffer: Buffer): ImageMetadata {
 }
 
 export class JpgExtractor implements DocumentExtractor {
+  constructor(
+    private readonly parameters: ExtractionParameters,
+    private readonly describe: DescribeImage = describeImage,
+  ) {}
+
   async extract(
     filePath: string,
     document: Document,
   ): Promise<ExtractedDocument> {
-    const metadata = readJpgMetadata(await readFile(filePath));
+    const buffer = await readFile(filePath);
+    const { vision } = this.parameters;
+    const read = vision.modelName ? await this.describe(vision, buffer) : undefined;
 
     return {
-      blocks: buildImageBlocks(document.displayName, metadata),
+      blocks: buildImageBlocks(document.displayName, readJpgMetadata(buffer), read?.text),
       language: document.language ?? undefined,
+      ...(read?.truncated ? { warning: TRUNCATED_WARNING } : {}),
     };
   }
 }

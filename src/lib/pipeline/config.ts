@@ -2,7 +2,7 @@ import { AIProviderClient } from "@/lib/ai/provider";
 import { createProviderClient } from "@/lib/ai/provider-factory";
 import { prisma } from "@/lib/prisma";
 import { PipelineCapabilities } from "./capabilities";
-import { PipelineParameters } from "./parameters"
+import { ExtractionParameters, PipelineParameters, VisionModel } from "./parameters"
 import { PipelineSetupError } from "@/lib/ai/chat/error-message";
 
 export type PipelineConfig = {
@@ -46,4 +46,14 @@ export async function getPipelineProvider(
     }
 
     return createProviderClient(stored);
+}
+
+/** The vision model of the images' chunkingSignature, undefined when none is set. */
+export async function getVisionModel({ vision }: Pick<ExtractionParameters, "vision">): Promise<VisionModel | undefined> {
+    if (!vision.modelName) return undefined;
+
+    const provider = await prisma.aIProvider.findUnique({ where: { id: vision.providerId }, select: { type: true } });
+
+    // A provider gone since: the extraction fails anyway (getPipelineProvider).
+    return { providerType: provider?.type ?? vision.providerId, modelName: vision.modelName };
 }

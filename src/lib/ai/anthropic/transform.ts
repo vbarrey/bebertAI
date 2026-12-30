@@ -1,7 +1,7 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { Capability } from "@prisma/client";
 import { AIModelInfo, ChatRequestInput } from "../types";
-import type { ToolChatRequest } from "../tools";
+import type { DescribeImageRequest, ToolChatRequest } from "../tools";
 
 // No response length in the pipeline: room for the answer and the model thinking.
 const DEFAULT_MAX_TOKENS = 16000;
@@ -10,8 +10,8 @@ export function toAppModel(model: Anthropic.ModelInfo): AIModelInfo {
   return {
     name: model.id,
     displayName: model.display_name,
-    // Claude models only generate, and all call tools: Anthropic has no embedding API.
-    capabilities: [Capability.GENERATION, Capability.TOOLS],
+    // Claude models only generate, and all call tools and read images: Anthropic has no embedding API.
+    capabilities: [Capability.GENERATION, Capability.TOOLS, Capability.VISION],
     // Every call is paid with the account credits.
     requiresCredits: true,
   };
@@ -64,6 +64,22 @@ export function toAnthropicChatRequest(input: ChatRequestInput): Anthropic.Messa
       .filter((message) => message.role !== "system")
       .map((message) => ({ role: message.role as "user" | "assistant", content: message.content })),
     ...thinkingParams(input),
+  };
+}
+
+/** The image first, then the prompt, without thinking: a transcription needs none. */
+export function toAnthropicVisionRequest(input: DescribeImageRequest): Anthropic.MessageStreamParams {
+  return {
+    model: input.model,
+    max_tokens: input.maxTokens,
+    messages: [{
+      role: "user",
+      content: [
+        { type: "image", source: { type: "base64", media_type: input.mimeType, data: input.image.toString("base64") } },
+        { type: "text", text: input.prompt },
+      ],
+    }],
+    ...thinkingParams({ modelName: input.model }),
   };
 }
 

@@ -15,7 +15,7 @@ import { chunksCollection } from "@/lib/qdrant/collections";
 import { getQdrantPointId } from "@/lib/qdrant/ids";
 import { getPipelineConfig } from "@/lib/pipeline/runtime";
 import { CHUNKING_VERSION, chunkingSignature } from "@/lib/pipeline/parameters";
-import { getPipelineProvider } from "@/lib/pipeline/config";
+import { getPipelineProvider, getVisionModel } from "@/lib/pipeline/config";
 import { embeddingQueryText } from "@/lib/rag/embedding/embedder";
 import { getDocumentFilePath, withDocumentFile } from "@/lib/documents/storage";
 import { userErrorMessage } from "@/lib/ai/chat/error-message";
@@ -121,6 +121,9 @@ export async function runExportJob(jobId: string): Promise<void> {
         const driveAccounts = new Map<string, number>();
         const dimension = canaryVectors[0]!.length;
 
+        // The vision model of the images' signatures, written in the manifest.
+        const vision = await getVisionModel(parameters.extraction);
+
         for (const [index, document] of documents.entries()) {
             let file: string | null = null;
 
@@ -156,7 +159,7 @@ export async function runExportJob(jobId: string): Promise<void> {
                 driveAccount: document.driveAccountEmail,
                 sourcePath: document.sourcePath,
                 // Its chunks were not made as the manifest says (indexed before a chunking change): chunked again there.
-                stale: document.chunkedWith !== chunkingSignature(parameters),
+                stale: document.chunkedWith !== chunkingSignature(parameters, document.format, vision),
                 file,
             };
             await write(documentLines, JSON.stringify(line) + "\n");
@@ -201,6 +204,7 @@ export async function runExportJob(jobId: string): Promise<void> {
             embedding: { providerType: (await prisma.aIProvider.findUniqueOrThrow({ where: { id: parameters.embedding.providerId } })).type, model: parameters.embedding.modelName, dimension },
             sparse: parameters.embedding.sparse,
             extraction: parameters.extraction,
+            vision,
             chunking: { ...parameters.chunking, version: CHUNKING_VERSION },
             driveAccounts: [...driveAccounts].map(([email, count]) => ({ email, documents: count })),
             sha256,

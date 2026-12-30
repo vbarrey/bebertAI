@@ -11,7 +11,7 @@ export type PipelineCapabilities = {
 };
 
 export const pipelineCapabilities: PipelineCapabilities = {
-  // PNG/JPEG are indexed from their name and text metadata, not their pixels.
+  // PNG/JPEG are indexed from their name and text metadata, and read by the vision model when one is set.
   import: { supportedFormat: ["PDF", "TXT", "DOCX", "PNG", "JPEG"] },
   extraction: {
     extractors: ["PDF", "TXT", "DOCX", "PNG", "JPEG"],

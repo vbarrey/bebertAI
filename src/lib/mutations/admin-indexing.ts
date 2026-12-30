@@ -7,6 +7,7 @@ import type { Prisma } from "@prisma/client";
 
 import { prisma } from "@/lib/prisma";
 import { getPipelineConfig } from "@/lib/pipeline/runtime";
+import { getVisionModel } from "@/lib/pipeline/config";
 import { dropStaleChunksCollections } from "@/lib/qdrant/collections";
 import { FAILED_DOCUMENTS_WHERE, currentChunking, reindexDocument, staleDocumentsWhere } from "@/lib/queries/admin-indexing";
 import { enqueueIndexingJob } from "@/lib/queue/indexing";
@@ -40,7 +41,8 @@ export async function reindexStaleDocuments(): Promise<AdminIndexingResult> {
 
   let where: Prisma.DocumentWhereInput;
   try {
-    where = staleDocumentsWhere(currentChunking((await getPipelineConfig()).parameters));
+    const { parameters } = await getPipelineConfig();
+    where = staleDocumentsWhere(currentChunking(parameters, await getVisionModel(parameters.extraction)));
   } catch (error) {
     console.error("Admin reindexing: pipeline unreadable:", error);
     return { queued: 0, error: "Impossible de lire la configuration du pipeline." };

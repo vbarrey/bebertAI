@@ -1,7 +1,7 @@
 // BebertAI types
 import { AIModelInfo, ChatChunk, ChatRequestInput, Embedding, EmbedRequest } from "../types";
 import { AIProviderClient } from "../provider";
-import { ToolCall, ToolCallingClient, ToolChatEvent, ToolChatRequest, ToolsUnsupportedError } from "../tools";
+import { DescribeImageRequest, ImageDescription, ToolCall, ToolCallingClient, ToolChatEvent, ToolChatRequest, ToolsUnsupportedError, VisionClient } from "../tools";
 
 // Ollama types
 import { toAppModel, toOlllamaChatRequest, toAppChatChunk, toOllamaToolRequest, toToolCall } from "./transform";
@@ -10,7 +10,7 @@ import { OllamaError, OllamaRequestError } from "./errors";
 import { OllamaCloudClient } from "./client";
 import { OllamaCloudConfiguration, parseOllamaCloudConfig } from "./config";
 
-export class OllamaCloudProvider implements AIProviderClient, ToolCallingClient {
+export class OllamaCloudProvider implements AIProviderClient, ToolCallingClient, VisionClient {
   id: string;
   name: string;
   client: OllamaCloudClient;
@@ -68,6 +68,22 @@ export class OllamaCloudProvider implements AIProviderClient, ToolCallingClient 
     } else {
       yield { type: "done", stopReason: "end" };
     }
+  }
+
+  // Ollama refuses the image with a 400 when the model has no vision.
+  async describeImage(input: DescribeImageRequest): Promise<ImageDescription> {
+    let text = "";
+    let truncated = false;
+    for await (const chunk of this.client.chatStream({
+      model: input.model,
+      messages: [{ role: "user", content: input.prompt, images: [input.image.toString("base64")] }],
+      think: false,
+      options: { num_predict: input.maxTokens },
+    })) {
+      text += chunk.message.content;
+      truncated ||= chunk.done && chunk.done_reason === "length";
+    }
+    return { text, truncated };
   }
 
   async checkApiKey(): Promise<void> {

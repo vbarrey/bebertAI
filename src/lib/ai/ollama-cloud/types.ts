@@ -32,6 +32,8 @@ export interface OllamaChatRequest {
     thinking?: string;
     // Answer of a "tool" message: the name of the function called.
     tool_name?: string;
+    // Base64 images read by the vision models.
+    images?: string[];
   }[];
   tools?: { type: "function"; function: { name: string; description: string; parameters: Record<string, unknown> } }[];
   // Ignored by models that cannot disable thinking (gpt-oss); true is refused by models without thinking.

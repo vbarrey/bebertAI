@@ -9,6 +9,6 @@ export const extractors = {
   PDF: (parameters: ExtractionParameters) => new PdfExtractor(parameters),
   DOCX: () => new DocxExtractor(),
   TXT: () => new TextExtractor(),
-  PNG: () => new PngExtractor(),
-  JPEG: () => new JpgExtractor(),
+  PNG: (parameters: ExtractionParameters) => new PngExtractor(parameters),
+  JPEG: (parameters: ExtractionParameters) => new JpgExtractor(parameters),
 } as const;

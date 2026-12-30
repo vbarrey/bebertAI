@@ -18,6 +18,11 @@ export const ExtractionParametersSchema = z.object({
     // A PDF page whose native text has fewer letters/digits than this is OCRed.
     ocrMinCharsPerPage: z.number().int().nonnegative().default(50),
     ocrLanguages: z.array(OcrLanguageSchema).min(1).default(["fra", "eng"]),
+    // Model describing and transcribing the PNG/JPEG images; empty: images are indexed from their name and metadata.
+    vision: z.object({
+        providerId: z.string().default(""),
+        modelName: z.string().default(""),
+    }).prefault({}),
 });
 
 export type ExtractionParameters = z.infer<typeof ExtractionParametersSchema>;
@@ -114,21 +119,47 @@ export const REINDEX_STEPS = ["extraction", "chunking", "embedding"] as const sa
 // documents chunked before are chunked and embedded again by a reindex.
 export const CHUNKING_VERSION = 2;
 
+export const IMAGE_FORMATS = ["PNG", "JPEG"] as const;
+
+export function usesVision(format: string, extraction: Pick<ExtractionParameters, "vision">): boolean {
+    return (IMAGE_FORMATS as readonly string[]).includes(format) && Boolean(extraction.vision.modelName);
+}
+
+// The vision model as the signature knows it: by its provider type, the provider id being the instance's own (an
+// image imported from a bundle read by the same model is not read, nor paid, again).
+export type VisionModel = { providerType: string; modelName: string };
+
 /**
  * The extraction and chunking a document's chunks were made with (Document.chunkedWith). Same signature as the
- * pipeline's: a reindex only embeds its chunks again, without the file, the OCR nor the chunking.
+ * pipeline's: a reindex only embeds its chunks again, without the file, the OCR nor the chunking. The vision model
+ * (getVisionModel) only counts for the images it read: changing it extracts the images again, nothing else, and the
+ * signatures stored before it existed stay the same (JSON leaves the undefined vision out).
  */
 export function chunkingSignature(
     parameters: Pick<PipelineParameters, "extraction" | "chunking">,
+    format = "",
+    vision?: VisionModel,
     version: number = CHUNKING_VERSION,
 ): string {
     return JSON.stringify({
         version,
-        extraction: ExtractionParametersSchema.parse(parameters.extraction),
+        extraction: {
+            ...ExtractionParametersSchema.parse(parameters.extraction),
+            vision: (IMAGE_FORMATS as readonly string[]).includes(format) && vision?.modelName ? vision : undefined,
+        },
         chunking: ChunkingParametersSchema.parse(parameters.chunking),
     });
 }
 
+// Without the vision model (JSON leaves undefined out): changing it only sends the images back to indexing.
+function indexedParameters(parameters: PipelineParameters): string {
+    return JSON.stringify(REINDEX_STEPS.map((step) => step === "extraction" ? { ...parameters.extraction, vision: undefined } : parameters[step]));
+}
+
 export function requiresReindex(previous: PipelineParameters, next: PipelineParameters): boolean {
-    return REINDEX_STEPS.some((step) => JSON.stringify(previous[step]) !== JSON.stringify(next[step]));
+    return indexedParameters(previous) !== indexedParameters(next);
+}
+
+export function requiresImageReindex(previous: PipelineParameters, next: PipelineParameters): boolean {
+    return JSON.stringify(previous.extraction.vision) !== JSON.stringify(next.extraction.vision);
 }

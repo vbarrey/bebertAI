@@ -64,6 +64,8 @@ export const BundleManifestSchema = z.object({
     sparse: z.object({ k: z.number().positive(), b: z.number().min(0).max(1), asciiFolding: z.boolean() }),
     // How the chunks were made: the same as the importing pipeline's, a reindex only embeds them again.
     extraction: ExtractionParametersSchema,
+    // The vision model that read the images (getVisionModel), missing when none did.
+    vision: z.object({ providerType: z.string(), modelName: z.string() }).optional(),
     chunking: z.object({
         chunkSize: z.number().int().positive(),
         chunkOverlap: z.number().int().nonnegative(),

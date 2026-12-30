@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { defaultPipelineParameters } from "./default";
-import { PipelineParametersSchema, requiresReindex } from "./parameters";
+import { PipelineParametersSchema, requiresImageReindex, requiresReindex } from "./parameters";
 
 describe("PipelineParametersSchema extraction", () => {
     it("accepts the defaults", () => {
@@ -20,6 +20,7 @@ describe("PipelineParametersSchema extraction", () => {
             ocrEnabled: true,
             ocrMinCharsPerPage: 50,
             ocrLanguages: ["fra", "eng"],
+            vision: { providerId: "", modelName: "" },
         });
     });
 
@@ -31,7 +32,7 @@ describe("PipelineParametersSchema extraction", () => {
     });
 
     it("accepts any well-formed Tesseract language code", () => {
-        const extraction = { ocrEnabled: true, ocrMinCharsPerPage: 50, ocrLanguages: ["deu", "rus", "deu_latf"] };
+        const extraction = { ocrEnabled: true, ocrMinCharsPerPage: 50, ocrLanguages: ["deu", "rus", "deu_latf"], vision: { providerId: "", modelName: "" } };
 
         assert.deepEqual(
             PipelineParametersSchema.parse({ ...defaultPipelineParameters, extraction }).extraction,
@@ -115,6 +116,15 @@ describe("requiresReindex", () => {
         next.agent = { enabled: true, maxToolRounds: 2 };
 
         assert.equal(requiresReindex(defaultPipelineParameters, next), false);
+    });
+
+    it("only reindexes the images when the vision model alone changes", () => {
+        const next = copy();
+        next.extraction.vision = { providerId: "anthropic", modelName: "claude-haiku-5-5" };
+
+        assert.equal(requiresReindex(defaultPipelineParameters, next), false);
+        assert.equal(requiresImageReindex(defaultPipelineParameters, next), true);
+        assert.equal(requiresImageReindex(defaultPipelineParameters, copy()), false);
     });
 
     it("loads parameters stored without agent nor reranker with them off", () => {

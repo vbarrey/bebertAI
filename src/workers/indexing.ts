@@ -25,8 +25,8 @@ import {
 } from "@/lib/qdrant/collections";
 
 import { INDEXING_STAGE_LABELS, IndexingStage } from "@/lib/queue/types";
-import { getPipelineProvider, PipelineConfig } from "@/lib/pipeline/config";
-import { chunkingSignature, PipelineParametersSchema } from "@/lib/pipeline/parameters";
+import { getPipelineProvider, getVisionModel, PipelineConfig } from "@/lib/pipeline/config";
+import { chunkingSignature, PipelineParametersSchema, usesVision } from "@/lib/pipeline/parameters";
 import { KEPT_CHUNKS_WARNING, keepsChunksWithoutFile, reusesChunks } from "@/lib/rag/indexing/reindex";
 import { prisma } from "@/lib/prisma";
 import type { Chunk } from "@prisma/client";
@@ -46,11 +46,13 @@ export type IndexingJobData = {
 const NAME = "Document-Indexing-Worker";
 
 // Each document takes a CPU slot to be extracted, then a GPU slot to be embedded: the CPU extracts the next documents
-// while the GPU embeds one, neither waits for the other. The worker holds as many documents again as extracting ones:
+// while the GPU embeds one, neither waits for the other. An image read by the vision model takes a vision slot
+// instead of the CPU one: it waits for a remote API. The worker holds as many documents again as extracting ones:
 // documents extracted and waiting for the GPU do not stop the extraction.
 const cpuSlot = createLimiter(env.INDEXING_CPU_SLOTS);
+const visionSlot = createLimiter(env.INDEXING_VISION_SLOTS);
 const gpuSlot = createLimiter(env.INDEXING_GPU_SLOTS);
-const CONCURRENCY = 2 * env.INDEXING_CPU_SLOTS + env.INDEXING_GPU_SLOTS;
+const CONCURRENCY = 2 * (env.INDEXING_CPU_SLOTS + env.INDEXING_VISION_SLOTS) + env.INDEXING_GPU_SLOTS;
 
 let collectionWrites: Promise<unknown> = Promise.resolve();
 
@@ -113,7 +115,7 @@ async function initialize() {
         const parameters = PipelineParametersSchema.parse(pipelineConfig.parameters);
         const extractionParameters = parameters.extraction;
 
-        const signature = chunkingSignature(parameters);
+        const signature = chunkingSignature(parameters, document.format, await getVisionModel(extractionParameters));
         const existingChunks = await prisma.chunk.findMany({ where: { documentId: document.id }, orderBy: { position: "asc" } });
         let persistedChunks: Chunk[] = existingChunks;
         let documentLanguage = document.language;
@@ -123,9 +125,11 @@ async function initialize() {
         if (!reusesChunks(document, existingChunks.length, signature)) {
           await updateProgress(IndexingStage.WAITING_EXTRACTION);
 
-          // Holds a CPU slot from the reading of the file to the chunks: the next document extracts meanwhile this one
-          // is embedded.
-          await cpuSlot(async () => {
+          // Holds a CPU (or vision) slot from the reading of the file to the chunks: the next document extracts
+          // meanwhile this one is embedded.
+          const extractionSlot = usesVision(document.format, extractionParameters) ? visionSlot : cpuSlot;
+
+          await extractionSlot(async () => {
             const extractor = getDocumentExtractor(
               DocumentFormatSchema.parse(document.format),
               extractionParameters,
@@ -147,6 +151,7 @@ async function initialize() {
             }
 
             if (extracted) {
+              warning = extracted.warning;
               // Every later step works on the same text: NFC, part numbers in Latin letters.
               const extraction = {
                 ...extracted,

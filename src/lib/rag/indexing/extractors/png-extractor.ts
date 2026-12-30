@@ -7,6 +7,8 @@ import type {
   ExtractedDocument,
 } from "../../types";
 import { buildImageBlocks, type ImageMetadata } from "../indexing-utils";
+import { describeImage, TRUNCATED_WARNING, type DescribeImage } from "../vision";
+import type { ExtractionParameters } from "@/lib/pipeline/parameters";
 
 // PNG text keywords written by people (not by the encoder).
 const LABELS: Record<string, string> = {
@@ -70,15 +72,23 @@ export function readPngMetadata(buffer: Buffer): ImageMetadata {
 }
 
 export class PngExtractor implements DocumentExtractor {
+  constructor(
+    private readonly parameters: ExtractionParameters,
+    private readonly describe: DescribeImage = describeImage,
+  ) {}
+
   async extract(
     filePath: string,
     document: Document,
   ): Promise<ExtractedDocument> {
-    const metadata = readPngMetadata(await readFile(filePath));
+    const buffer = await readFile(filePath);
+    const { vision } = this.parameters;
+    const read = vision.modelName ? await this.describe(vision, buffer) : undefined;
 
     return {
-      blocks: buildImageBlocks(document.displayName, metadata),
+      blocks: buildImageBlocks(document.displayName, readPngMetadata(buffer), read?.text),
       language: document.language ?? undefined,
+      ...(read?.truncated ? { warning: TRUNCATED_WARNING } : {}),
     };
   }
 }
