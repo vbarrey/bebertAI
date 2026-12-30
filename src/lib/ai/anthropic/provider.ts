@@ -4,10 +4,10 @@ import Anthropic from "@anthropic-ai/sdk";
 import { AIModelInfo, ChatChunk, ChatRequestInput, Embedding } from "../types";
 import { AIProviderClient } from "../provider";
 import { ProviderError } from "../errors";
-import { ToolCall, ToolCallingClient, ToolChatEvent, ToolChatRequest } from "../tools";
+import { DescribeImageRequest, ImageDescription, ToolCall, ToolCallingClient, ToolChatEvent, ToolChatRequest, VisionClient } from "../tools";
 
 import { AnthropicConfiguration, parseAnthropicConfig } from "./config";
-import { toAnthropicChatRequest, toAnthropicToolRequest, toAppModel } from "./transform";
+import { toAnthropicChatRequest, toAnthropicToolRequest, toAnthropicVisionRequest, toAppModel } from "./transform";
 
 export class AnthropicError extends ProviderError {
   constructor(message: string, options?: ErrorOptions) {
@@ -16,7 +16,7 @@ export class AnthropicError extends ProviderError {
   }
 }
 
-export class AnthropicProvider implements AIProviderClient, ToolCallingClient {
+export class AnthropicProvider implements AIProviderClient, ToolCallingClient, VisionClient {
   id: string;
   name: string;
   client: Anthropic;
@@ -105,6 +105,24 @@ export class AnthropicProvider implements AIProviderClient, ToolCallingClient {
     // The whole turn, thinking blocks included, replayed unchanged with the tool results.
     yield { type: "tool_calls", calls, providerData: message.content };
     yield { type: "done", stopReason: "tool_calls" };
+  }
+
+  async describeImage(input: DescribeImageRequest): Promise<ImageDescription> {
+    let message: Anthropic.Message;
+    try {
+      message = await this.client.messages.stream(toAnthropicVisionRequest(input)).finalMessage();
+    } catch (error) {
+      throw toAnthropicError(error);
+    }
+    if (message.stop_reason === "refusal") {
+      throw new AnthropicError(
+        `Le modèle a refusé de lire l'image${message.stop_details?.explanation ? ` : ${message.stop_details.explanation}` : "."}`,
+      );
+    }
+    return {
+      text: message.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join(""),
+      truncated: message.stop_reason === "max_tokens",
+    };
   }
 
   async checkApiKey(): Promise<void> {

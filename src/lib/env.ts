@@ -36,6 +36,8 @@ const EnvSchema = z.object({
   // Documents extracted at once (CPU: text, OCR), and embedded at once (GPU with Ollama; more with a remote API).
   INDEXING_CPU_SLOTS: z.coerce.number().int().positive().default(2),
   INDEXING_GPU_SLOTS: z.coerce.number().int().positive().default(1),
+  // Images read at once by the remote vision model: network waits, neither the CPU nor the GPU.
+  INDEXING_VISION_SLOTS: z.coerce.number().int().positive().default(4),
   // Tesseract processes for the whole worker. Unset: every core but two, left to the app.
   INDEXING_OCR_THREADS: z.coerce.number().int().positive().optional(),
 

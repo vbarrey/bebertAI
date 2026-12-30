@@ -59,3 +59,17 @@ export interface RerankingClient {
 export function supportsReranking(client: AIProviderClient): client is AIProviderClient & RerankingClient {
   return typeof (client as Partial<RerankingClient>).rerank === "function";
 }
+
+export type DescribeImageRequest = { model: string; image: Buffer; mimeType: "image/jpeg" | "image/png"; prompt: string; maxTokens: number };
+
+/** `truncated`: the answer reached maxTokens. */
+export type ImageDescription = { text: string; truncated: boolean };
+
+export interface VisionClient {
+  /** The model's answer to the prompt about the image. */
+  describeImage(input: DescribeImageRequest): Promise<ImageDescription>;
+}
+
+export function supportsVision(client: AIProviderClient): client is AIProviderClient & VisionClient {
+  return typeof (client as Partial<VisionClient>).describeImage === "function";
+}

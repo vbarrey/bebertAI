@@ -199,8 +199,11 @@ function differences(manifest: BundleManifest, parameters: PipelineParameters): 
  * exporting code (1 when it did not tell). Null when the exporting side knew them outdated: its first reindexing
  * chunks it again.
  */
-export function importedChunkedWith(manifest: Pick<BundleManifest, "extraction" | "chunking">, document: Pick<DocumentLine, "stale">): string | null {
-    return document.stale ? null : chunkingSignature(manifest, manifest.chunking.version ?? 1);
+export function importedChunkedWith(
+    manifest: Pick<BundleManifest, "extraction" | "chunking" | "vision">,
+    document: Pick<DocumentLine, "stale" | "format">,
+): string | null {
+    return document.stale ? null : chunkingSignature(manifest, document.format, manifest.vision, manifest.chunking.version ?? 1);
 }
 
 /** Writes one document of the bundle; throws with the reason after undoing what it wrote. */

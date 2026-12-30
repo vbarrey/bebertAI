@@ -62,13 +62,15 @@ type Props = {
   // The models able to rerank, and the ones able to call tools (agent mode).
   rerankProviders: readonly Provider[];
   toolProviders: readonly Provider[];
+  // The models able to read images.
+  visionProviders: readonly Provider[];
   ocrLanguages: readonly string[];
   // Documents of every user to index again after an extraction, chunking or embedding change.
   indexedDocuments: number;
 };
 
 export function PipelineSettings({
-  initialConfig, generationProviders, embeddingProviders, rerankProviders, toolProviders, ocrLanguages, indexedDocuments,
+  initialConfig, generationProviders, embeddingProviders, rerankProviders, toolProviders, visionProviders, ocrLanguages, indexedDocuments,
 }: Props) {
   const router = useRouter();
   const [parameters, setParameters] = useState(initialConfig.parameters);
@@ -173,6 +175,7 @@ export function PipelineSettings({
             <ExtractionPipelineForm
               initialValues={parameters.extraction}
               ocrLanguages={ocrLanguages}
+              visionProviders={visionProviders}
               onSave={(values) => updateStep("extraction", values)}
             />
           </section>

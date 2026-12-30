@@ -400,6 +400,8 @@ enum Capability {
   RERANKING
   // The model can call tools (agent mode).
   TOOLS
+  // The model reads images (description and transcription at indexing).
+  VISION
 }
 
 enum AIProviderType {

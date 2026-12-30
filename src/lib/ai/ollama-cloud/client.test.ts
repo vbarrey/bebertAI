@@ -176,7 +176,18 @@ describe("OllamaCloudProvider tool calling", () => {
         ]);
     });
 
-    it("maps the tools capability to TOOLS", () => {
-        assert.deepEqual(toAppCapabilities(["completion", "tools", "thinking"]), ["GENERATION", "TOOLS"]);
+    it("maps the tools and vision capabilities", () => {
+        assert.deepEqual(toAppCapabilities(["completion", "tools", "thinking", "vision"]), ["GENERATION", "TOOLS", "VISION"]);
+    });
+
+    it("sends the image in base64 to /api/chat, without thinking, and returns the whole answer", async () => {
+        const calls = fakeFetch([line("Description : ") + line("schéma") + line("", true)]);
+
+        const text = await provider.describeImage({ model: "gemma3", image: Buffer.from("png"), mimeType: "image/jpeg", prompt: "Décris", maxTokens: 3000 });
+
+        assert.deepEqual(text, { text: "Description : schéma", truncated: false });
+        const request = JSON.parse(calls[0].init.body as string);
+        assert.deepEqual(request.messages, [{ role: "user", content: "Décris", images: [Buffer.from("png").toString("base64")] }]);
+        assert.equal(request.think, false);
     });
 });

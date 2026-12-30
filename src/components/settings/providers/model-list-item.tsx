@@ -40,6 +40,7 @@ export const capabilityLabels: Record<Capability, string> = {
   EMBEDDING: "Embeddings",
   RERANKING: "Reranking",
   TOOLS: "Appel d'outils",
+  VISION: "Vision",
 };
 
 type Props = {

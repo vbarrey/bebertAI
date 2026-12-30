@@ -120,9 +120,9 @@ describe("Anthropic tool calling", () => {
         assert.deepEqual(request("claude-haiku-5-5", true).thinking, { type: "adaptive" });
     });
 
-    it("announces the tools capability on every Claude model", () => {
+    it("announces the tools and vision capabilities on every Claude model", () => {
         const model = { id: "claude-opus-5-5", display_name: "Claude Opus 5.5" } as Anthropic.ModelInfo;
-        assert.deepEqual(toAppModel(model).capabilities, ["GENERATION", "TOOLS"]);
+        assert.deepEqual(toAppModel(model).capabilities, ["GENERATION", "TOOLS", "VISION"]);
     });
 
     // A provider whose Claude streams the given text then ends with the given message.
@@ -191,5 +191,54 @@ describe("Anthropic tool calling", () => {
         const { provider } = fakeProvider({ stop_reason: "refusal", stop_details: { explanation: "cyber" }, content: [] });
 
         await assert.rejects(events(provider), /Le modèle a refusé de répondre : cyber/);
+    });
+});
+
+describe("AnthropicProvider describeImage", () => {
+    function provider(message: object) {
+        const requests: Anthropic.MessageStreamParams[] = [];
+        const client = new AnthropicProvider("id", "Anthropic", { apiKey: "k" });
+        client.client = {
+            messages: {
+                stream(request: Anthropic.MessageStreamParams) {
+                    requests.push(request);
+                    return { finalMessage: async () => message };
+                },
+            },
+        } as unknown as Anthropic;
+        return { client, requests };
+    }
+
+    const input = { model: "claude-haiku-5-5", image: Buffer.from("jpeg"), mimeType: "image/jpeg" as const, prompt: "Décris", maxTokens: 3000 };
+
+    it("sends the image then the prompt, without thinking, and returns the text", async () => {
+        const { client, requests } = provider({ stop_reason: "end_turn", content: [{ type: "text", text: "Description : Page vierge." }] });
+
+        assert.deepEqual(await client.describeImage(input), { text: "Description : Page vierge.", truncated: false });
+        assert.deepEqual(requests[0], {
+            model: "claude-haiku-5-5",
+            max_tokens: 3000,
+            messages: [{
+                role: "user",
+                content: [
+                    { type: "image", source: { type: "base64", media_type: "image/jpeg", data: Buffer.from("jpeg").toString("base64") } },
+                    { type: "text", text: "Décris" },
+                ],
+            }],
+            thinking: { type: "disabled" },
+            output_config: { effort: "low" },
+        });
+    });
+
+    it("tells when max_tokens cut the transcription", async () => {
+        const { client } = provider({ stop_reason: "max_tokens", content: [{ type: "text", text: "Transcription : Marsch" }] });
+
+        assert.deepEqual(await client.describeImage(input), { text: "Transcription : Marsch", truncated: true });
+    });
+
+    it("explains a refusal", async () => {
+        const { client } = provider({ stop_reason: "refusal", content: [] });
+
+        await assert.rejects(client.describeImage(input), /refusé de lire l'image/);
     });
 });

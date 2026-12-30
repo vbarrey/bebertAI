@@ -15,6 +15,8 @@ export type ExtractedBlock = {
 export type ExtractedDocument = {
   blocks: ExtractedBlock[];
   language?: string;
+  // Indexed, but not quite whole: shown with the document.
+  warning?: string;
 };
 
 export type IndexedChunk = {

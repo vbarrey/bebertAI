@@ -15,12 +15,13 @@ export function splitTextIntoBlocks(
 export type ImageMetadata = [label: string, value: string][];
 
 /**
- * Images are indexed from their name and human-written metadata only (no OCR, no vision):
- * a single block that the chunker and the embedder handle like any text.
+ * Images are indexed from their name and human-written metadata, followed by what the vision model read in them when
+ * one is set (description and transcription): a single block that the chunker and the embedder handle like any text.
  */
 export function buildImageBlocks(
     fileName: string,
     metadata: ImageMetadata,
+    vision?: string,
 ): ExtractedBlock[] {
     const name = fileName
         .replace(/\.[^.]+$/, "")
@@ -40,5 +41,5 @@ export function buildImageBlocks(
         }
     }
 
-    return [{ text: lines.join("\n") }];
+    return [{ text: vision ? `${lines.join("\n")}\n\n${vision}` : lines.join("\n") }];
 }

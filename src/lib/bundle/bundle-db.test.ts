@@ -112,17 +112,26 @@ describe("chunking of an imported bundle document", () => {
 
     it("is the manifest's at the current version, so a reindex only embeds the chunks again", () => {
         const manifest = { ...pipeline, chunking: { ...pipeline.chunking, version: CHUNKING_VERSION } };
-        assert.equal(importer.importedChunkedWith(manifest, { stale: false }), chunkingSignature(pipeline));
+        assert.equal(importer.importedChunkedWith(manifest, { stale: false, format: "PDF" }), chunkingSignature(pipeline));
     });
 
     it("is unknown for chunks the exporting side knew outdated: chunked again", () => {
         const manifest = { ...pipeline, chunking: { ...pipeline.chunking, version: CHUNKING_VERSION } };
-        assert.equal(importer.importedChunkedWith(manifest, { stale: true }), null);
+        assert.equal(importer.importedChunkedWith(manifest, { stale: true, format: "PDF" }), null);
     });
 
     it("is version 1 for an older bundle, without version nor stale flag: chunked again", () => {
-        assert.equal(importer.importedChunkedWith(pipeline, {}), chunkingSignature(pipeline, 1));
-        assert.notEqual(importer.importedChunkedWith(pipeline, {}), chunkingSignature(pipeline));
+        assert.equal(importer.importedChunkedWith(pipeline, { format: "PDF" }), chunkingSignature(pipeline, "", undefined, 1));
+        assert.notEqual(importer.importedChunkedWith(pipeline, { format: "PDF" }), chunkingSignature(pipeline));
+    });
+
+    it("signs an image with the manifest's vision model, like the pipeline reading it with the same model", () => {
+        const vision = { providerType: "ANTHROPIC", modelName: "claude-haiku-5-5" };
+        const manifest = { ...pipeline, vision, chunking: { ...pipeline.chunking, version: CHUNKING_VERSION } };
+
+        assert.equal(importer.importedChunkedWith(manifest, { format: "JPEG" }), chunkingSignature(pipeline, "JPEG", vision));
+        assert.notEqual(importer.importedChunkedWith(manifest, { format: "JPEG" }), chunkingSignature(pipeline, "JPEG"));
+        assert.equal(importer.importedChunkedWith(manifest, { format: "PDF" }), chunkingSignature(pipeline));
     });
 });
 

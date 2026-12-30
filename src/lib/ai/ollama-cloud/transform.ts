@@ -14,11 +14,12 @@ export function toAppModel(ollamaModel: OllamaModel): AIModelInfo {
     }
 }
 
-// Ollama has no reranking capability; the others ("thinking", "vision"...) are no app capability.
+// Ollama has no reranking capability; the others ("thinking"...) are no app capability.
 const OLLAMA_CAPABILITIES: Record<string, Capability> = {
     completion: Capability.GENERATION,
     embedding: Capability.EMBEDDING,
     tools: Capability.TOOLS,
+    vision: Capability.VISION,
 };
 
 export function toAppCapabilities(ollamaCapabilities: string[] = []): Capability[] {

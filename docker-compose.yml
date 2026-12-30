@@ -44,6 +44,7 @@ services:
       # Documents the worker indexes at once.
       INDEXING_CPU_SLOTS: ${INDEXING_CPU_SLOTS:-2}
       INDEXING_GPU_SLOTS: ${INDEXING_GPU_SLOTS:-1}
+      INDEXING_VISION_SLOTS: ${INDEXING_VISION_SLOTS:-4}
 
     volumes:
       - data:/app/data

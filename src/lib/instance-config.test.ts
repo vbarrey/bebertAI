@@ -236,6 +236,33 @@ describe("instance config", () => {
     assert.deepEqual(await collections.usersWithOnlyStaleVectors(), ["user-alice"]);
   });
 
+  it("a vision model change leaves a user with only images searchable: outdated, not flagged, collection kept", async () => {
+    const { currentChunking, staleDocumentsWhere } = await import("@/lib/queries/admin-indexing");
+    const { chunkingSignature } = await import("@/lib/pipeline/parameters");
+    const { parameters } = await runtime.getPipelineConfig();
+    await prisma.user.create({ data: { id: "user-dave", name: "dave", email: "dave@example.com" } });
+    await prisma.document.create({
+      data: { id: "doc-dave-scan", userId: "user-dave", displayName: "scan.jpg", format: "JPEG", checksum: "scan", sourceType: "LOCAL", indexingStatus: "PROCESSED", chunkedWith: chunkingSignature(parameters, "JPEG") },
+    });
+
+    try {
+      const saved = await runtime.updatePipelineParameters({ ...parameters, extraction: { ...parameters.extraction, vision: { providerId: "gone-provider", modelName: "claude-haiku-5-5" } } });
+
+      assert.equal(saved.imagesToReindex, 1);
+      assert.equal((await prisma.document.findUniqueOrThrow({ where: { id: "doc-dave-scan" } })).indexingStatus, "PROCESSED");
+      assert.equal((await collections.usersWithOnlyStaleVectors()).includes("user-dave"), false);
+      const stale = await prisma.document.findMany({
+        where: staleDocumentsWhere(currentChunking(saved.parameters, { providerType: "gone-provider", modelName: "claude-haiku-5-5" })),
+        select: { id: true },
+      });
+      assert.ok(stale.some(({ id }) => id === "doc-dave-scan"));
+    } finally {
+      await runtime.updatePipelineParameters(parameters);
+      await prisma.document.delete({ where: { id: "doc-dave-scan" } });
+      await prisma.user.delete({ where: { id: "user-dave" } });
+    }
+  });
+
   /** Changes the embedding model with Qdrant mocked; `onDelete` runs at each collection deletion. */
   async function changeEmbedding(modelName: string, onDelete: (name: string, call: number) => Promise<void>) {
     const { qdrant } = await import("@/lib/qdrant/client");

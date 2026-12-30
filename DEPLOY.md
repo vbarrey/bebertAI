@@ -163,6 +163,7 @@ Dans `.env` :
 
 - `INDEXING_CPU_SLOTS` (2) : documents extraits en même temps (texte, OCR).
 - `INDEXING_GPU_SLOTS` (1) : documents envoyés à l'embedding en même temps. 1 avec Ollama sur la même machine, davantage avec une API distante.
+- `INDEXING_VISION_SLOTS` (4) : images lues en même temps par le modèle de vision (appels distants, sans CPU ni GPU) ; à baisser si le fournisseur limite le débit (erreurs 429).
 - `INDEXING_OCR_THREADS` (tous les cœurs moins deux) : processus Tesseract pour tout le worker, en priorité basse.
 
 Mesurer avec le test de charge (`npm run bench:load`, voir `scripts/load-test.ts`) et le débit d'indexation (`npm run bench:throughput`, voir `scripts/bench-throughput.ts`).

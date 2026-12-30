@@ -10,6 +10,11 @@ import { PngExtractor, readPngMetadata } from "./png-extractor";
 import { JpgExtractor, readJpgMetadata } from "./jpg-extractor";
 import { buildImageBlocks } from "../indexing-utils";
 import { RecursiveCharacterChunker } from "../chunkers/RecursiveChunker";
+import { retryWhileBusy, TRUNCATED_WARNING } from "../vision";
+import { defaultPipelineParameters } from "@/lib/pipeline/default";
+
+const NO_VISION = defaultPipelineParameters.extraction;
+const VISION = { ...NO_VISION, vision: { providerId: "anthropic", modelName: "claude-haiku-5-5" } };
 
 /*
  * Files are built in memory: only the bytes the readers look at are meaningful (CRCs are left at 0).
@@ -154,7 +159,7 @@ describe("image extractors", () => {
     }
 
     it("indexes a PNG as one chunk without page or bounds", async () => {
-        const extraction = await new PngExtractor().extract(
+        const extraction = await new PngExtractor(NO_VISION).extract(
             ...await file("plan_moteur_celtaquatre.png", png([["tEXt", latin1("Title\0Moteur Celtaquatre")]])),
         );
 
@@ -168,8 +173,71 @@ describe("image extractors", () => {
     });
 
     it("indexes a JPEG from its name when it has no metadata", async () => {
-        const { blocks } = await new JpgExtractor().extract(...await file("IMG_0042.jpeg", jpg([])));
+        const { blocks } = await new JpgExtractor(NO_VISION).extract(...await file("IMG_0042.jpeg", jpg([])));
 
         assert.deepEqual(blocks, [{ text: "Image : IMG 0042\nFichier : IMG_0042.jpeg" }]);
+    });
+
+    it("adds what the vision model read after the name and the metadata, from the file's bytes", async () => {
+        const content = png([["tEXt", latin1("Title\0Bataillon")]]);
+        const calls: [unknown, Buffer][] = [];
+        const extractor = new PngExtractor(VISION, async (vision, image) => {
+            calls.push([vision, image]);
+            return { text: "Description : Ordre de marche d'un bataillon, 1944.\nTranscription : Marschbefehl", truncated: false };
+        });
+
+        const { blocks } = await extractor.extract(...await file("RH_8_2606_0460.png", content));
+
+        assert.deepEqual(calls, [[VISION.vision, content]]);
+        assert.deepEqual(blocks, [{
+            text: "Image : RH 8 2606 0460\nFichier : RH_8_2606_0460.png\nTitre : Bataillon\n\n" +
+                "Description : Ordre de marche d'un bataillon, 1944.\nTranscription : Marschbefehl",
+        }]);
+    });
+
+    it("indexes a blank page with its name and the description alone", async () => {
+        const extractor = new JpgExtractor(VISION, async () => ({ text: "Description : Page vierge.\nTranscription :", truncated: false }));
+        const extraction = await extractor.extract(...await file("RH_8_2637_0309.jpg", jpg([])));
+
+        const chunks = await new RecursiveCharacterChunker({ chunkSize: 1000, chunkOverlap: 200 }).chunk(extraction);
+
+        assert.equal(chunks.length, 1);
+        assert.match(chunks[0]!.text, /Page vierge/);
+    });
+
+    it("indexes a transcription cut by the model's limit with a warning", async () => {
+        const extractor = new JpgExtractor(VISION, async () => ({ text: "Transcription : Marsch", truncated: true }));
+        const extraction = await extractor.extract(...await file("dense.jpg", jpg([])));
+
+        assert.match(extraction.blocks[0]!.text, /Marsch$/);
+        assert.equal(extraction.warning, TRUNCATED_WARNING);
+    });
+
+    it("fails when the vision model fails, rather than indexing the name alone", async () => {
+        const extractor = new JpgExtractor(VISION, async () => {
+            throw new Error("Lecture de l'image par claude-haiku-5-5 : Crédits Anthropic insuffisants");
+        });
+
+        await assert.rejects(extractor.extract(...await file("scan.jpg", jpg([]))), /Crédits Anthropic insuffisants/);
+    });
+});
+
+describe("retryWhileBusy", () => {
+    const busy = Object.assign(new Error("[ANTHROPIC] 429 rate_limit_error"), { cause: { status: 429 } });
+
+    it("calls again while the provider is busy, then gives up after the last wait", async () => {
+        let calls = 0;
+        assert.equal(await retryWhileBusy(async () => (++calls < 3 ? Promise.reject(busy) : "lu"), [0, 0, 0]), "lu");
+        assert.equal(calls, 3);
+
+        calls = 0;
+        await assert.rejects(retryWhileBusy(async () => { calls++; throw busy; }, [0, 0]), /429/);
+        assert.equal(calls, 3);
+    });
+
+    it("does not call again on another error", async () => {
+        let calls = 0;
+        await assert.rejects(retryWhileBusy(async () => { calls++; throw new Error("Clé API Anthropic refusée."); }, [0]));
+        assert.equal(calls, 1);
     });
 });

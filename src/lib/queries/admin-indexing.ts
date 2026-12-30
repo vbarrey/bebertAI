@@ -5,7 +5,7 @@
 import { IndexingStatus, JobStatus, type Prisma } from "@prisma/client";
 
 import { prisma } from "@/lib/prisma";
-import { chunkingSignature, type PipelineParameters } from "@/lib/pipeline/parameters";
+import { chunkingSignature, IMAGE_FORMATS, type PipelineParameters, type VisionModel } from "@/lib/pipeline/parameters";
 
 export type AdminIndexingJob = {
   id: string;
@@ -24,9 +24,22 @@ export type IndexingOverview = { counts: Record<IndexingStatus, number>; stale: 
 // The signature of the chunks the pipeline makes now for the documents `where` selects (every document without it).
 export type CurrentChunking = { signature: string; where?: Prisma.DocumentWhereInput };
 
-/** The chunking the pipeline does now. A step that depends on the format (images) adds its own entry, with its where. */
-export function currentChunking(parameters: Pick<PipelineParameters, "extraction" | "chunking">): CurrentChunking[] {
-  return [{ signature: chunkingSignature(parameters) }];
+const IMAGES: Prisma.DocumentWhereInput = { format: { in: [...IMAGE_FORMATS] } };
+
+/**
+ * The chunking the pipeline does now. The images also depend on the vision model (getVisionModel): changing it only
+ * makes them outdated, still searchable until their reindexing.
+ */
+export function currentChunking(parameters: Pick<PipelineParameters, "extraction" | "chunking">, vision?: VisionModel): CurrentChunking[] {
+  return [
+    { signature: chunkingSignature(parameters), where: { NOT: IMAGES } },
+    { signature: chunkingSignature(parameters, IMAGE_FORMATS[0], vision), where: IMAGES },
+  ];
+}
+
+/** The images whose chunks the current vision model did not make: read again by the next reindexing. */
+export function staleImagesWhere(current: CurrentChunking[]): Prisma.DocumentWhereInput {
+  return { AND: [IMAGES, staleDocumentsWhere(current)] };
 }
 
 /**
