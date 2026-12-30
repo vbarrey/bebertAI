@@ -11,6 +11,7 @@ import { createConversation } from "@/lib/mutations/conversation";
 import { createProject } from "@/lib/mutations/projects";
 import type { SidebarTree } from "@/lib/queries/conversation";
 import { Button } from "@/components/ui/button";
+import { Logotype } from "@/components/ui/logotype";
 import { cn } from "@/lib/utils";
 
 import { SidebarNav, type SidebarUser } from "./SidebarNav";
@@ -46,9 +47,9 @@ export function MainSidebar({ tree, user }: MainSidebarProps) {
     >
       <div className={cn("flex h-14 shrink-0 items-center border-b px-3", collapsed ? "justify-center" : "justify-between")}>
         {!collapsed && (
-          <Link href="/" className="flex min-w-0 items-center gap-2 text-sm font-semibold tracking-tight">
+          <Link href="/" aria-label="Bebert AI" className="flex min-w-0 items-center gap-2 text-lg">
             <Image src="/logo.png" alt="" width={24} height={24} className="size-6 shrink-0" />
-            <span className="truncate">Bebert AI</span>
+            <Logotype />
           </Link>
         )}
 

@@ -150,7 +150,7 @@ export function ChatInput({
               <InputGroupButton
                 type="submit"
                 size="icon-sm"
-                variant="default"
+                variant="signal"
                 className="size-8 rounded-full"
                 disabled={!canSend}
                 aria-label="Envoyer"

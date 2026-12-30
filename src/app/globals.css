@@ -5,34 +5,39 @@
 @custom-variant dark (&:is(.dark *));
 
 :root {
-  --muted: oklch(0.97 0 0);
-  --sidebar: oklch(0.985 0 0);
-  --border: oklch(0.922 0 0);
+  /* Papier, Encre, Graphite, Craie; Signal is the one accent, always with Encre text on it. */
+  --background: #faf9f6;
+  --foreground: #141414;
 
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
+  --card: #ffffff;
+  --card-foreground: #141414;
 
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
+  --popover: #ffffff;
+  --popover-foreground: #141414;
 
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
+  --primary: #141414;
+  --primary-foreground: #faf9f6;
 
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
+  --secondary: #efede8;
+  --secondary-foreground: #141414;
 
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
+  --muted: #efede8;
+  --muted-foreground: #3f3f46;
 
-  --muted-foreground: oklch(0.556 0 0);
+  --accent: #efede8;
+  --accent-foreground: #141414;
 
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
+  --signal: #ffc93c;
+  --signal-foreground: #141414;
 
-  --destructive: oklch(0.577 0.245 27.325);
+  --success: #1f5c3a;
+  --success-muted: #e3f1e8;
 
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
+  --destructive: #b42318;
+
+  --border: #e7e5e0;
+  --input: #d6d3cc;
+  --ring: #3f3f46;
 
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
@@ -40,64 +45,64 @@
   --chart-4: oklch(0.371 0 0);
   --chart-5: oklch(0.269 0 0);
 
-  --radius: 0.625rem;
+  /* Buttons (radius-md) 12px, cards and dialogs (radius-xl) about 20px. */
+  --radius: 0.9375rem;
 
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+  --sidebar: #f4f2ee;
+  --sidebar-foreground: #141414;
+  --sidebar-primary: #141414;
+  --sidebar-primary-foreground: #faf9f6;
+  --sidebar-accent: #efede8;
+  --sidebar-accent-foreground: #141414;
+  --sidebar-border: #e7e5e0;
+  --sidebar-ring: #3f3f46;
 }
 
 .dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
+  --background: #0e0e10;
+  --foreground: #f4f4f2;
 
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
+  --card: #1a1a1d;
+  --card-foreground: #f4f4f2;
 
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
+  --popover: #1a1a1d;
+  --popover-foreground: #f4f4f2;
 
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
+  --primary: #f4f4f2;
+  --primary-foreground: #141414;
 
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
+  --secondary: #222226;
+  --secondary-foreground: #f4f4f2;
 
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
+  --muted: #222226;
+  --muted-foreground: #a1a1aa;
 
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
+  --accent: #222226;
+  --accent-foreground: #f4f4f2;
+
+  --success: #9fe0b8;
+  --success-muted: #122018;
 
   --destructive: oklch(0.704 0.191 22.216);
 
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
+  --border: #2e2e33;
+  --input: #3a3a40;
+  --ring: #a1a1aa;
 
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+  --sidebar: #141416;
+  --sidebar-foreground: #f4f4f2;
+  --sidebar-primary: #f4f4f2;
+  --sidebar-primary-foreground: #141414;
+  --sidebar-accent: #222226;
+  --sidebar-accent-foreground: #f4f4f2;
+  --sidebar-border: #26262a;
+  --sidebar-ring: #a1a1aa;
 }
 
 @theme inline {
-  --font-heading: var(--font-sans);
+  --font-heading: var(--font-heading);
   --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
 
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -119,6 +124,12 @@
 
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
+
+  --color-signal: var(--signal);
+  --color-signal-foreground: var(--signal-foreground);
+
+  --color-success: var(--success);
+  --color-success-muted: var(--success-muted);
 
   --color-destructive: var(--destructive);
 
@@ -164,6 +175,12 @@
   body {
     @apply bg-background text-foreground font-sans antialiased;
     text-rendering: optimizeLegibility;
+  }
+
+  h1,
+  h2,
+  h3 {
+    @apply font-heading tracking-[-0.02em];
   }
 }
 /* Chat progress step: a light sweeps across the text, left to right, while the answer is prepared. */
