@@ -234,46 +234,65 @@ Les métadonnées techniques (appareil, dates, GPS) sont ignorées. Un nom de fi
 ### Modèles locaux avec vLLM
 
 Pour lire un gros fonds d'images en mode « OCR + description » sur la machine d'indexation (une carte NVIDIA, pas le
-VPS), `docker-compose.vllm.yml` lance des instances [vLLM](https://docs.vllm.ai) qui gardent chacune leur modèle en
-mémoire, avec une part fixe du GPU, et traitent plusieurs images à la fois :
+VPS, qui n'a pas de GPU), `docker-compose.vllm.yml` lance deux instances [vLLM](https://docs.vllm.ai) qui gardent chacune
+leur modèle en mémoire et lisent plusieurs images à la fois. L'embedding reste celui d'Ollama (`qwen3-embedding:4b-q8_0`),
+calculé par le CPU : tout est local et gratuit, et les vecteurs ne changent pas.
 
 | Service | Port | Modèle | Mémoire mesurée (RTX 5070) |
 |---|---|---|---|
 | `vllm-ocr` | 8001 | `zai-org/GLM-OCR` | 4,3 Go |
 | `vllm-description` | 8002 | `Qwen/Qwen3-4B-AWQ`, sans réflexion | 4,7 Go |
-| `vllm-embedding` | 8003 | `Qwen/Qwen3-Embedding-4B` en FP8 | 6,7 Go |
 
 ```sh
 docker compose -f docker-compose.vllm.yml up -d
 ```
 
-Puis, dans Administration > Fournisseurs et modèles, un fournisseur « Compatible OpenAI (vLLM, etc.) » par instance,
-d'URL `http://127.0.0.1:8001/v1`, `http://127.0.0.1:8002/v1`… (`127.0.0.1` plutôt que `localhost` : sous Windows, WSL
-peut écouter sur `[::1]` au même port). Ses modèles viennent de `/v1/models` ; cocher la capacité « Vision » sur
-GLM-OCR et « Génération » sur Qwen3, puis les choisir dans le pipeline (lecture des images « OCR + description »), et
-`INDEXING_VISION_SLOTS=8` dans `.env`.
+1. **Ollama sur le CPU.** Les deux instances prennent 9,2 Go : l'embedding Q8 d'Ollama (4,9 Go) ne tient plus sur une
+   carte de 12 Go. Sous Windows, un GPU plein ne fait pas d'erreur mais déborde sur la mémoire partagée, et tout ralentit
+   (mesuré : 4,9 images/min, requêtes bloquées). Ollama doit donc tourner sur le CPU, **sans changer le nom du modèle
+   d'embedding** (un autre nom change la signature des documents et fait tout réindexer) : variable d'environnement
+   utilisateur `CUDA_VISIBLE_DEVICES=-1` pour Ollama, puis le redémarrer (quitter Ollama depuis la zone de
+   notification et le relancer) :
 
-Sur 12 Go (RTX 5070, 50 scans d'archives, chaîne OCR → description, débit en images/min) :
+   ```powershell
+   [Environment]::SetEnvironmentVariable("CUDA_VISIBLE_DEVICES", "-1", "User")
+   ```
+
+   Vérifier ensuite que `ollama ps` affiche `100% CPU` après une indexation, et `nvidia-smi` au moins 1 Go libre.
+   L'application n'envoie pas d'option de placement à Ollama. Les mesures ci-dessous ont été faites avec `num_gpu: 0`
+   dans les options de chaque requête `/api/embed`, ce qui donne le même placement mais que l'application ne fait pas.
+   Pour revenir à l'embedding sur GPU (sans vLLM), supprimer la variable et redémarrer Ollama.
+2. **Fournisseurs.** Dans Administration > Fournisseurs et modèles, un fournisseur « Compatible OpenAI (vLLM, etc.) »
+   par instance : `http://127.0.0.1:8001/v1` et `http://127.0.0.1:8002/v1`. Écrire `127.0.0.1`, pas `localhost` : sous
+   Windows, WSL peut écouter sur `[::1]` au même port, et `localhost` aboutit alors ailleurs (les requêtes restent sans
+   réponse). Les modèles viennent de `/v1/models` : cocher « Vision » sur GLM-OCR et « Génération » sur Qwen3, puis
+   les choisir dans le pipeline (lecture des images « OCR + description »).
+3. **Charge** (`.env` du worker) : `INDEXING_VISION_SLOTS=8` (images lues en même temps : 16 n'apporte rien) et
+   `INDEXING_GPU_SLOTS=1` (documents embarqués en même temps : sur le CPU, en ajouter ne fait que partager les mêmes
+   cœurs).
+
+Débit mesuré (RTX 5070 12 Go, Ryzen 7 9700X, 50 scans d'archives, images/min) :
 
 | Images lues en même temps | 1 | 4 | 8 | 16 |
 |---|---|---|---|---|
-| OCR + description vLLM | 35 | 58 | 81 | 80 |
-| Ollama (glm-ocr + gemma3:4b, référence) | 6,7 | | | |
+| OCR + description vLLM, sans embedding | 35 | 58 | 81 | 80 |
+| Chaîne complète, embedding Ollama sur le CPU | | | 11,1 | 10,9 |
+| Référence : glm-ocr + gemma3:4b sur Ollama, embedding sur le GPU | 6,7 | | | |
 
-Chaque instance prend 1 à 2 Go de plus que ses poids et son cache : les trois ne tiennent pas ensemble sur 12 Go, et
-l'embedding Q8 d'Ollama (4,9 Go) non plus à côté de l'OCR et de la description. Sous Windows, une mémoire GPU dépassée
-ne fait pas d'erreur mais déborde sur la mémoire partagée, et le débit s'effondre : vérifier avec `nvidia-smi` qu'il
-reste au moins 1 Go libre, et qu'Ollama n'a aucun modèle sur le GPU (`ollama ps`). Avec l'embedding Ollama sur le CPU,
-la chaîne complète plafonne à 11 images/min (le CPU embarque un chunk en 4 s environ) ; l'OCR seul avec l'embedding
-Ollama sur le GPU passe à 119 images/min, la description étant alors confiée à un modèle distant.
+La chaîne complète est limitée par l'embedding sur le CPU (environ 4,4 s par chunk de 2 000 caractères) : le GPU attend.
+Description JSON valide sur 50 pages sur 50 ; transcription équivalente à celle de glm-ocr sur Ollama (similarité 0,98
+à 1,00 sur les pages de texte). Contrôle de bout en bout dans l'application : 10 pages sur 10 indexées.
 
-Les vecteurs FP8 de `vllm-embedding` ne sont pas ceux d'Ollama Q8 ni de DeepInfra (cosinus médian 0,993, 10 % des
-textes sous le seuil de 0,99 des canaris d'import) : passer l'embedding sur vLLM demande de tout réembarquer, et les
-paquets `.bebert` qui en sortent seraient refusés par un serveur sur DeepInfra. Le service n'est donc lancé qu'avec
-`--profile embedding` (185 000 chunks/h, contre 89 000 pour Ollama). Réglages : les parts de chaque instance sont `--kv-cache-memory` (`VLLM_OCR_KV`, `VLLM_DESCRIPTION_KV`,
-`VLLM_EMBEDDING_KV`, 768 Mo par défaut, en FP8), avec `--gpu-memory-utilization` comme plafond ; `--max-model-len`
-couvre une image de 1 568 px (environ 2 100 tokens) et sa transcription de 3 000 tokens au plus. Les poids (13 Go)
-restent dans le volume `bebert-hf-cache`.
+Réglages : chaque instance prend ses poids, son cache KV (`--kv-cache-memory`, `VLLM_OCR_KV` et
+`VLLM_DESCRIPTION_KV`, 768 Mo par défaut, en FP8) et 1 à 2 Go de plus ; `--gpu-memory-utilization` n'est que le
+plafond vérifié au démarrage. `--max-model-len` couvre une image de 1 568 px (environ 2 100 tokens) et sa transcription
+(3 000 tokens au plus). Les poids restent dans le volume `bebert-hf-cache`.
+
+Une troisième instance, `vllm-embedding` (`Qwen/Qwen3-Embedding-4B` en FP8, 6,7 Go, `--profile embedding`), ne tient pas
+sur 12 Go avec les deux autres. Ses vecteurs ne sont pas ceux d'Ollama Q8 ni de DeepInfra : cosinus médian de 0,993,
+et 10 % des textes sous le seuil de 0,99 des canaris d'import. Y passer demanderait de tout réembarquer (185 000
+chunks/h, contre 89 000 pour Ollama sur le GPU), et un serveur sur DeepInfra refuserait les paquets `.bebert`
+produits.
 
 ## Pipeline configurable
 

@@ -1,8 +1,9 @@
 # Local models for indexing on a machine with an NVIDIA GPU (not the VPS): vLLM instances that each keep their model
 # loaded and read several images at once. README, "Modèles locaux avec vLLM".
 #   docker compose -f docker-compose.vllm.yml up -d                        OCR (8001) and description (8002)
-#   docker compose -f docker-compose.vllm.yml --profile embedding up -d    and the embedding (8003): not with the other
-#                                                                          two on 12 GB, and not Ollama's vectors
+# The embedding stays Ollama's, on the CPU (CUDA_VISIBLE_DEVICES=-1 for Ollama): the two instances take 9.2 GB of a
+# 12 GB card. The embedding instance (8003, --profile embedding) does not fit beside them on 12 GB (6.7 GB) and its
+# FP8 vectors are not Ollama's: switching means embedding everything again.
 # Each instance takes its weights, its KV cache (--kv-cache-memory) and 1 to 2 GB more; --gpu-memory-utilization is
 # only the ceiling checked at startup. They start one after the other. On Windows, a full GPU spills into shared
 # memory without error, and everything slows down: keep 1 GB free (nvidia-smi) and nothing of Ollama on the GPU.

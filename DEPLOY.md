@@ -57,9 +57,23 @@ d'embedding. Un bandeau le rappelle aux administrateurs tant que ce n'est pas fa
 configurer. Changer d'embedding passe les documents de tous les utilisateurs en « à réindexer » : la réindexation se
 lance depuis Administration > Indexation.
 
-Le fournisseur « Compatible OpenAI (vLLM, etc.) » sert à l'indexation sur une machine avec GPU (README, « Modèles
-locaux avec vLLM »), pas au VPS, qui n'a pas de GPU. Son URL est choisie par l'administrateur : le serveur l'appelle
-telle quelle.
+Le fournisseur « Compatible OpenAI (vLLM, etc.) » appelle telle quelle l'URL choisie par l'administrateur.
+
+### Modèles locaux avec vLLM
+
+Ce réglage concerne la machine d'indexation avec GPU, pas le VPS, qui n'en a pas. Détails et mesures : README, « Modèles
+locaux avec vLLM ».
+
+1. `docker compose -f docker-compose.vllm.yml up -d` démarre GLM-OCR sur le port 8001 et Qwen3-4B-AWQ sur le
+   port 8002, soit 9,2 Go sur une carte de 12 Go.
+2. Ollama passe sur le CPU sans que le modèle d'embedding change de nom : variable utilisateur
+   `CUDA_VISIBLE_DEVICES=-1`, puis redémarrage d'Ollama. Sinon, sous Windows, le GPU plein déborde sur la mémoire
+   partagée et le débit s'effondre.
+3. Créer deux fournisseurs « Compatible OpenAI », d'URL `http://127.0.0.1:8001/v1` et `http://127.0.0.1:8002/v1`. Il
+   faut écrire `127.0.0.1` : `localhost` peut aboutir à `[::1]`, où WSL écoute parfois sur le même port. Cocher
+   « Vision » sur GLM-OCR et « Génération » sur Qwen3, puis choisir le mode « OCR + description » dans le pipeline.
+4. Dans `.env` : `INDEXING_VISION_SLOTS=8` et `INDEXING_GPU_SLOTS=1`. On obtient environ 11 images/min, contre 6,7 avec
+   Ollama seul ; l'embedding sur le CPU limite le débit.
 
 ### Google Drive (facultatif)
 
