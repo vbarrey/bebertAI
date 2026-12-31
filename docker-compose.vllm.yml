@@ -1,0 +1,74 @@
+# Local models for indexing on a machine with an NVIDIA GPU (not the VPS): three vLLM instances, each with a fixed
+# share of the GPU, so that none is unloaded for another. README, "Modèles locaux avec vLLM".
+#   docker compose -f docker-compose.vllm.yml up -d
+# The shares are fractions of the whole card (12 GB here, ~1 GB taken by the Windows display): they must add up to
+# what is free when the instances start, one after the other (each one measures the memory left by the previous).
+
+x-vllm: &vllm
+  image: vllm/vllm-openai:v0.36.0
+  restart: unless-stopped
+  shm_size: 4gb
+  volumes:
+    - hf-cache:/root/.cache/huggingface
+  environment:
+    HF_TOKEN: ${HF_TOKEN:-}
+  deploy:
+    resources:
+      reservations:
+        devices:
+          - driver: nvidia
+            count: all
+            capabilities: [gpu]
+  healthcheck:
+    test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+    interval: 10s
+    timeout: 5s
+    retries: 60
+    start_period: 60s
+
+services:
+  # Transcription of the scans: GLM-OCR (0.9B, BF16), prompt "Text Recognition:".
+  vllm-ocr:
+    <<: *vllm
+    container_name: bebert-vllm-ocr
+    ports: ["8001:8000"]
+    command: >
+      zai-org/GLM-OCR
+      --gpu-memory-utilization ${VLLM_OCR_GPU:-0.25}
+      --max-model-len 8192
+      --max-num-seqs 16
+      --limit-mm-per-prompt '{"image":1,"video":0}'
+
+  # Description and verdict (JSON) from the transcription: Qwen3 4B in AWQ (4 bits), without thinking.
+  vllm-description:
+    <<: *vllm
+    container_name: bebert-vllm-description
+    ports: ["8002:8000"]
+    depends_on:
+      vllm-ocr: { condition: service_healthy }
+    command: >
+      Qwen/Qwen3-4B-AWQ
+      --gpu-memory-utilization ${VLLM_DESCRIPTION_GPU:-0.28}
+      --max-model-len 6144
+      --max-num-seqs 16
+      --default-chat-template-kwargs '{"enable_thinking":false}'
+
+  # Embedding of the chunks: Qwen3-Embedding-4B quantized in FP8 at load. Not the vectors of Ollama's Q8: switching to
+  # it means embedding the whole base again.
+  vllm-embedding:
+    <<: *vllm
+    container_name: bebert-vllm-embedding
+    ports: ["8003:8000"]
+    depends_on:
+      vllm-description: { condition: service_healthy }
+    command: >
+      Qwen/Qwen3-Embedding-4B
+      --runner pooling
+      --quantization fp8
+      --gpu-memory-utilization ${VLLM_EMBEDDING_GPU:-0.38}
+      --max-model-len 2048
+      --max-num-seqs 32
+
+volumes:
+  hf-cache:
+    name: bebert-hf-cache
