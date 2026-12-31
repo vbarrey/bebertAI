@@ -291,6 +291,20 @@ Réglages : chaque instance prend ses poids, son cache KV (`--kv-cache-memory`, 
 plafond vérifié au démarrage. `--max-model-len` couvre une image de 1 568 px (environ 2 100 tokens) et sa transcription
 (3 000 tokens au plus). Les poids restent dans le volume `bebert-hf-cache`.
 
+**Pause de l'indexation** (Administration > Indexation). « Mettre en pause » met la file BullMQ en pause : les documents
+en cours se terminent, les autres attendent, les modèles restent chargés. « Pause et libérer le GPU » attend en plus la
+fin des documents en cours, puis décharge les modèles d'Ollama (`keep_alive: 0`, rechargés seuls au premier appel) et
+endort les fournisseurs « Compatible OpenAI » locaux avec le mode sommeil de vLLM (`--enable-sleep-mode`, et
+`VLLM_SERVER_DEV_MODE=1` pour ses routes `/sleep`, `/wake_up` et `/is_sleeping`, dans `docker-compose.vllm.yml`).
+Niveau 1 : les poids passent en RAM et le cache KV est libéré ; mesuré sur GLM-OCR, 3,5 Gio libérés sur 4,5 en 3 s, le
+contexte CUDA (environ 1 Go) reste. Le niveau 2 libérerait aussi la RAM, mais `/wake_up` ne recharge pas les poids.
+Une requête envoyée à une instance endormie reste sans réponse ou arrête son moteur : jusqu'à « Reprendre », qui les
+réveille avant de relancer la file, les modèles vLLM ne servent pas non plus le chat. Un serveur qui ne sait pas dormir
+est signalé, sans faire échouer la pause. Pendant une pause complète, l'application refuse elle-même les appels aux
+fournisseurs locaux, et « Reprendre » attend qu'ils répondent. `VLLM_SERVER_DEV_MODE=1` ouvre aussi les routes de
+développement de vLLM (`/collective_rpc`, `/reset_*`...) : réservé à la machine de développement, jamais sur le VPS ;
+`--allowed-origins '[]'` empêche une page web ouverte dans le navigateur de les appeler.
+
 Une troisième instance, `vllm-embedding` (`Qwen/Qwen3-Embedding-4B` en FP8, 6,7 Go, `--profile embedding`), ne tient pas
 sur 12 Go avec les deux autres. Ses vecteurs ne sont pas ceux d'Ollama Q8 ni de DeepInfra : cosinus médian de 0,993,
 et 10 % des textes sous le seuil de 0,99 des canaris d'import. Y passer demanderait de tout réembarquer (185 000

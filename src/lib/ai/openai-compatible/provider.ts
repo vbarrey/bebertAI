@@ -54,7 +54,13 @@ export class OpenAICompatibleProvider implements AIProviderClient, VisionClient 
   // Named in the error messages.
   protected label = "Le serveur compatible OpenAI";
 
-  constructor(public id: string, public name: string, protected config: OpenAICompatibleConfiguration) {}
+  /** `asleep`: for a local server, whether the full pause of the indexing put its models to sleep. */
+  constructor(
+    public id: string,
+    public name: string,
+    protected config: OpenAICompatibleConfiguration,
+    private readonly asleep?: () => Promise<boolean>,
+  ) {}
 
   async models(): Promise<AIModelInfo[]> {
     const { data } = await (await this.send("/models")).json() as { data: { id: string }[] };
@@ -104,6 +110,15 @@ export class OpenAICompatibleProvider implements AIProviderClient, VisionClient 
   protected async send(path: string, body?: unknown, signal?: AbortSignal): Promise<Response> {
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     if (this.config.apiKey) headers.Authorization = `Bearer ${this.config.apiKey}`;
+
+    // A request to a sleeping vLLM hangs, then kills its engine, which restarts with its weights on the GPU.
+    // 423: not a busy server, retryWhileBusy does not send it again.
+    if (body !== undefined && await this.asleep?.()) {
+      throw new OpenAICompatibleError(
+        "L'indexation est en pause et le GPU libéré : ce modèle local est endormi. Reprenez l'indexation depuis l'administration.",
+        423,
+      );
+    }
 
     for (let attempt = 0; ; attempt++) {
       let res: Response;

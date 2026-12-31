@@ -7,6 +7,8 @@ import { getVisionModel } from "@/lib/pipeline/config";
 import type { VisionModel } from "@/lib/pipeline/parameters";
 import { env } from "@/lib/env";
 import { requireAdmin } from "@/lib/session";
+import { getIndexingQueue } from "@/lib/queue/indexing";
+import { getIndexingPause } from "@/lib/queue/pause";
 
 export const metadata: Metadata = { title: "Indexation" };
 
@@ -32,6 +34,11 @@ export default async function IndexingAdminPage() {
   const { parameters } = await getPipelineConfig();
   const vision = await getVisionModel(parameters.extraction);
   const overview = await getIndexingOverview(currentChunking(parameters, vision), unreadImagesWhere(parameters, vision));
+  // Redis out of reach: the page shows the rest.
+  const pause = await getIndexingPause(getIndexingQueue()).catch((error) => {
+    console.error("Indexing pause unreadable:", error);
+    return null;
+  });
 
-  return <IndexingAdmin overview={overview} readingEstimate={readingEstimate(overview.unreadImages, vision)} />;
+  return <IndexingAdmin overview={overview} pause={pause} readingEstimate={readingEstimate(overview.unreadImages, vision)} />;
 }

@@ -93,6 +93,20 @@ describe("OpenAICompatibleProvider", () => {
     assert.equal(requests[0]!.url, "/v1/embeddings");
   });
 
+  it("refuses every call but the listing while the full pause has put the local models to sleep", async () => {
+    respond = (_, res) => json(res, 200, { data: [{ id: "m" }] });
+    requests = [];
+    const asleep = new OpenAICompatibleProvider("id", "vLLM", parseOpenAICompatibleConfig({ baseUrl }), async () => true);
+    const refused = (error: Error & { status?: number }) => error.status === 423 && /GPU libéré : ce modèle local est endormi/.test(error.message);
+
+    await assert.rejects(asleep.embed({ model: "m", input: ["a"] }), refused);
+    await assert.rejects(asleep.describeImage({ model: "m", image: Buffer.from("jpeg"), mimeType: "image/jpeg", prompt: "p", maxTokens: 1, temperature: 0 }), refused);
+    await assert.rejects(asleep.chat({ modelName: "m", messages: [{ role: "user", content: "q" }] }).next(), refused);
+    assert.equal(requests.length, 0);
+
+    assert.deepEqual(await asleep.models(), [{ name: "m" }]);
+  });
+
   it("explains a refused key and a refused request, with its status", async () => {
     respond = (_, res) => json(res, 401, { error: { message: "Unauthorized" } });
     await assert.rejects(provider("bad").checkApiKey(), /refuse la clé API/);

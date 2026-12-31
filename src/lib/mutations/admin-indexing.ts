@@ -3,14 +3,19 @@
 // The admins' indexing actions: they act on the documents of every user. Each export starts with requireAdmin.
 
 import { revalidatePath } from "next/cache";
-import type { Prisma } from "@prisma/client";
+import { AIProviderSource, AIProviderType, type Prisma } from "@prisma/client";
 
 import { prisma } from "@/lib/prisma";
 import { getPipelineConfig } from "@/lib/pipeline/runtime";
 import { getVisionModel } from "@/lib/pipeline/config";
 import { dropStaleChunksCollections } from "@/lib/qdrant/collections";
 import { FAILED_DOCUMENTS_WHERE, currentChunking, reindexDocument, staleDocumentsWhere, unreadImagesWhere } from "@/lib/queries/admin-indexing";
-import { enqueueIndexingJob } from "@/lib/queue/indexing";
+import { enqueueIndexingJob, getIndexingQueue } from "@/lib/queue/indexing";
+import { pauseIndexing as pauseQueue, releaseGpu as releaseQueueGpu, resumeIndexing as resumeQueue } from "@/lib/queue/pause";
+import type { LocalModelServer } from "@/lib/ai/local-models";
+import { parseOpenAICompatibleConfig } from "@/lib/ai/openai-compatible/provider";
+import { decryptApiKey } from "@/lib/ai/provider-access";
+import { env } from "@/lib/env";
 import { requireAdmin } from "@/lib/session";
 
 type AdminIndexingResult = { queued: number; error?: string };
@@ -121,4 +126,64 @@ async function reindexEach(documentIds: string[]): Promise<AdminIndexingResult> 
   revalidatePath("/projects/[projectId]", "page");
 
   return error ? { queued, error } : { queued };
+}
+
+/** Ollama of OLLAMA_URL, and the enabled local OpenAI-compatible servers (vLLM), at their root: no /v1. */
+async function localModelServers(): Promise<LocalModelServer[]> {
+  const providers = await prisma.aIProvider.findMany({
+    where: { type: AIProviderType.OPENAI_COMPATIBLE, source: AIProviderSource.LOCAL, enabled: true },
+  });
+  const servers: LocalModelServer[] = providers.flatMap((provider) => {
+    try {
+      const { baseUrl, apiKey } = parseOpenAICompatibleConfig(decryptApiKey(provider.configuration));
+      return [{ name: provider.name, kind: "vllm" as const, url: baseUrl.replace(/\/v1$/, ""), apiKey }];
+    } catch {
+      return [];
+    }
+  });
+  return env.OLLAMA_URL ? [{ name: "Ollama local", kind: "ollama", url: env.OLLAMA_URL.replace(/\/$/, "") }, ...servers] : servers;
+}
+
+type PauseResult = { error?: string };
+
+function pauseError(error: unknown): PauseResult {
+  console.error("Indexing pause:", error);
+  return { error: "File d'indexation injoignable (Redis) : réessayez." };
+}
+
+/** The soft pause: the jobs being run finish, the others wait, the models stay loaded. */
+export async function pauseIndexing(): Promise<PauseResult> {
+  await requireAdmin();
+  try {
+    await pauseQueue(getIndexingQueue());
+  } catch (error) {
+    return pauseError(error);
+  }
+  revalidatePath("/admin/indexation");
+  return {};
+}
+
+/** The full pause, called again by the page while jobs are active: see releaseGpu in src/lib/queue/pause.ts. */
+export async function releaseGpu(): Promise<PauseResult & { active?: number; failures?: string[] }> {
+  await requireAdmin();
+  try {
+    const result = await releaseQueueGpu(getIndexingQueue(), await localModelServers());
+    revalidatePath("/admin/indexation");
+    return result;
+  } catch (error) {
+    return pauseError(error);
+  }
+}
+
+/** Wakes up the local models, then resumes the indexing. */
+export async function resumeIndexing(): Promise<PauseResult> {
+  await requireAdmin();
+  let failures: string[];
+  try {
+    failures = await resumeQueue(getIndexingQueue(), await localModelServers());
+  } catch (error) {
+    return pauseError(error);
+  }
+  revalidatePath("/admin/indexation");
+  return failures.length > 0 ? { error: `${failures.join(" ")} L'indexation reste en pause.` } : {};
 }

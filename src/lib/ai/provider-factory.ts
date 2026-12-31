@@ -1,4 +1,4 @@
-import { AIProvider, AIProviderType, Capability } from "@prisma/client";
+import { AIProvider, AIProviderSource, AIProviderType, Capability } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { AIProviderClient } from "./provider";
 import { OllamaCloudProvider } from "./ollama-cloud/provider";
@@ -13,6 +13,8 @@ import { DeepInfraProvider, parseDeepInfraConfig } from "./deepinfra/provider";
 import { OllamaLocalProvider } from "./ollama-local/provider";
 import { OpenAICompatibleProvider, parseOpenAICompatibleConfig } from "./openai-compatible/provider";
 import { decryptApiKey } from "./provider-access";
+import { getIndexingQueue } from "@/lib/queue/indexing";
+import { isGpuReleased } from "@/lib/queue/pause";
 
 export function createProviderClient(stored: AIProvider): AIProviderClient {
   // Stored encrypted: the client calls the provider with the key itself.
@@ -32,7 +34,12 @@ export function createProviderClient(stored: AIProvider): AIProviderClient {
     case AIProviderType.OLLAMA_LOCAL:
       return new OllamaLocalProvider(provider.id, provider.name);
     case AIProviderType.OPENAI_COMPATIBLE:
-      return new OpenAICompatibleProvider(provider.id, provider.name, parseOpenAICompatibleConfig(provider.configuration));
+      return new OpenAICompatibleProvider(
+        provider.id,
+        provider.name,
+        parseOpenAICompatibleConfig(provider.configuration),
+        provider.source === AIProviderSource.LOCAL ? () => isGpuReleased(getIndexingQueue()) : undefined,
+      );
     default:
       throw new Error(`Type de fournisseur non supporté : ${provider.type}`);
   }
