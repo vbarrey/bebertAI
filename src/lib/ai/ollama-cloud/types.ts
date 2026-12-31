@@ -38,11 +38,15 @@ export interface OllamaChatRequest {
   tools?: { type: "function"; function: { name: string; description: string; parameters: Record<string, unknown> } }[];
   // Ignored by models that cannot disable thinking (gpt-oss); true is refused by models without thinking.
   think?: boolean;
+  // How long Ollama keeps the model loaded after the request ("10m"); 5 minutes by default.
+  keep_alive?: string;
   // JSON schema: Ollama constrains the answer to it (structured outputs).
   format?: Record<string, unknown>;
   options?: {
     temperature?: number;
     num_predict?: number;
+    num_ctx?: number;
+    repeat_penalty?: number;
   };
 }
 

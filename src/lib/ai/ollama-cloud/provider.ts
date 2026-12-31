@@ -29,7 +29,7 @@ export class OllamaCloudProvider implements AIProviderClient, ToolCallingClient,
 
   async *chat(appInput: ChatRequestInput): AsyncGenerator<ChatChunk> {
     const input = await toOlllamaChatRequest(appInput);
-    for await (const ollamaChunk of this.client.chat(input)) {
+    for await (const ollamaChunk of this.client.chat(input, appInput.signal)) {
       yield toAppChatChunk(ollamaChunk);
     }
   }
@@ -79,8 +79,9 @@ export class OllamaCloudProvider implements AIProviderClient, ToolCallingClient,
       messages: [{ role: "user", content: input.prompt, images: [input.image.toString("base64")] }],
       format: input.format,
       think: false,
-      options: { num_predict: input.maxTokens },
-    })) {
+      keep_alive: input.keepAlive,
+      options: { num_predict: input.maxTokens, temperature: input.temperature, num_ctx: input.contextLength },
+    }, input.signal)) {
       text += chunk.message.content;
       truncated ||= chunk.done && chunk.done_reason === "length";
     }

@@ -9,7 +9,7 @@ import { prisma } from "@/lib/prisma";
 import { getPipelineConfig } from "@/lib/pipeline/runtime";
 import { getVisionModel } from "@/lib/pipeline/config";
 import { dropStaleChunksCollections } from "@/lib/qdrant/collections";
-import { FAILED_DOCUMENTS_WHERE, currentChunking, reindexDocument, staleDocumentsWhere } from "@/lib/queries/admin-indexing";
+import { FAILED_DOCUMENTS_WHERE, currentChunking, reindexDocument, staleDocumentsWhere, unreadImagesWhere } from "@/lib/queries/admin-indexing";
 import { enqueueIndexingJob } from "@/lib/queue/indexing";
 import { requireAdmin } from "@/lib/session";
 
@@ -49,6 +49,33 @@ export async function reindexStaleDocuments(): Promise<AdminIndexingResult> {
   }
 
   return reindexEach(await documentIds(where));
+}
+
+/**
+ * Reads again, with the pipeline's current reading, every indexed image another reading made the chunks of, or none:
+ * a change of reading does not on its own (sameChunking). Their signature is forgotten so that the worker reads them.
+ */
+export async function rereadImages(): Promise<AdminIndexingResult> {
+  await requireAdmin();
+
+  try {
+    await dropStaleChunksCollections();
+  } catch (error) {
+    console.error("Admin image reading: stale collections not deleted:", error);
+    return { queued: 0, error: "Les anciens vecteurs n'ont pas pu être supprimés (Qdrant injoignable) : réessayez." };
+  }
+
+  let ids: string[];
+  try {
+    const { parameters } = await getPipelineConfig();
+    ids = await documentIds(unreadImagesWhere(parameters, await getVisionModel(parameters.extraction)));
+  } catch (error) {
+    console.error("Admin image reading: pipeline unreadable:", error);
+    return { queued: 0, error: "Impossible de lire la configuration du pipeline." };
+  }
+
+  await prisma.document.updateMany({ where: { id: { in: ids } }, data: { chunkedWith: null } });
+  return reindexEach(ids);
 }
 
 /** Indexes again every document whose last indexing failed or was cancelled. */

@@ -1,10 +1,12 @@
 import sharp from "sharp";
 import { UnrecoverableError } from "bullmq";
 
-import { supportsVision, type ImageDescription } from "@/lib/ai/tools";
+import { supportsVision, type ImageDescription, type VisionClient } from "@/lib/ai/tools";
+import type { AIProviderClient } from "@/lib/ai/provider";
 import { userErrorMessage } from "@/lib/ai/chat/error-message";
 import { getPipelineProvider } from "@/lib/pipeline/config";
 import type { ExtractionParameters } from "@/lib/pipeline/parameters";
+import type { ImageMetadata } from "./indexing-utils";
 
 // What the model calls "vide", in both prompts: the page is then indexed without chunk nor vector.
 const EMPTY_DEFINITION =
@@ -68,7 +70,10 @@ export function readVisionAnswer(answer: string, truncated = false): { text: str
     const description = field(fields.description);
     const transcription = field(fields.transcription);
 
-    if (!description && !transcription) return { text: answer.trim(), empty: false };
+    if (!description && !transcription) {
+        // Nothing to say of an empty page.
+        return !truncated && fields.contenu === "vide" ? { text: "", empty: true } : { text: answer.trim(), empty: false };
+    }
 
     return {
         text: [description && `Description : ${description}`, transcription && `Transcription : ${transcription}`].filter(Boolean).join("\n\n"),
@@ -112,26 +117,160 @@ export async function retryWhileBusy<T>(call: () => Promise<T>, waits: readonly 
 
 export type ImageReading = ImageDescription & { empty: boolean };
 
-export type DescribeImage = (vision: ExtractionParameters["vision"], image: Buffer) => Promise<ImageReading>;
+// What the description model of the "ocr" mode knows of the image besides its transcription.
+export type ImageContext = { name: string; folder: string | null; metadata: ImageMetadata };
+
+export type DescribeImage = (vision: ExtractionParameters["vision"], image: Buffer, context: ImageContext) => Promise<ImageReading>;
+
+// glm-ocr's own prompt: it transcribes, and answers "[Blank page…]" on a blank one.
+export const OCR_PROMPT = "Text Recognition:";
+
+export const OCR_DESCRIPTION_PROMPT =
+    "Voici la transcription par OCR d'une image à indexer pour une recherche documentaire. Réponds en JSON : " +
+    "« description » : une phrase en français (type d'image ou de document, sujet, date si visible ; « page vierge » " +
+    "si l'image est vide), sans rien ajouter que la transcription, le nom du fichier, le dossier ou les métadonnées ne " +
+    `disent. « contenu » : ${EMPTY_DEFINITION}`;
+
+export const OCR_DESCRIPTION_FORMAT = {
+    type: "object",
+    properties: { description: { type: "string" }, contenu: CONTENT },
+    required: ["description", "contenu"],
+};
+
+// The longest a reading may take: a busy local GPU is slow, a stuck one must not hold the slot.
+const OCR_TIMEOUT_MS = 180_000;
+const DESCRIPTION_TIMEOUT_MS = 90_000;
+// What the description model is given of a long transcription: the start tells what the page is.
+const DESCRIBED_CHARS = 3000;
+// Ollama's context windows: an image of MAX_SIDE is about 2 100 tokens for glm-ocr, then MAX_TOKENS. With their
+// default (32 768 tokens), glm-ocr alone takes 9,7 GB and Ollama unloads the embedding model at each image.
+const OCR_CONTEXT = 5120;
+// The prompt, 3 000 characters of transcription (up to 3 000 tokens for dense German figures) and the answer.
+const DESCRIPTION_CONTEXT = 4096;
+// One sentence and the verdict: a small model caught in a loop ("…verwaltungsverwaltung…") is cut short, its invalid
+// answer asked once more at a higher temperature (at 0, the same loop again).
+const DESCRIPTION_TOKENS = 200;
+// The models stay loaded through a pause of the indexing (Ollama's default: 5 minutes).
+const KEEP_ALIVE = "15m";
 
 /**
- * The description and the transcription of the image by the pipeline's vision model. Throws with a message for the
- * admin: an image the model did not read must not look indexed.
+ * `call` given a signal aborted after `ms`: the request is cancelled where the provider takes the signal (Ollama,
+ * Anthropic), and given up anyway elsewhere.
  */
-export const describeImage: DescribeImage = async (vision, image) => {
-    const provider = await getPipelineProvider(vision, "vision");
+function withTimeout<T>(call: (signal: AbortSignal) => Promise<T>, ms: number): Promise<T> {
+    const controller = new AbortController();
+    let timer: NodeJS.Timeout | undefined;
+    return Promise.race([
+        call(controller.signal),
+        new Promise<never>((_, reject) => {
+            timer = setTimeout(() => {
+                reject(new Error(`pas de réponse en ${ms / 1000} s`));
+                controller.abort();
+            }, ms);
+        }),
+    ]).finally(() => clearTimeout(timer));
+}
 
+async function visionProvider(model: { providerId: string; modelName: string }, step: string) {
+    const provider = await getPipelineProvider(model, step);
     if (!supportsVision(provider)) {
-        throw new UnrecoverableError(`« ${provider.name} » ne sait pas lire les images : l'administrateur doit choisir un autre modèle de vision (Administration > Pipeline).`);
+        throw new UnrecoverableError(`« ${provider.name} » ne sait pas lire les images : l'administrateur doit choisir un autre modèle de ${step} (Administration > Pipeline).`);
     }
+    return provider;
+}
 
-    // Turned upright from its EXIF orientation; a transparent PNG on white, not on the black of JPEG.
-    const jpeg = await sharp(image)
+// Turned upright from its EXIF orientation; a transparent PNG on white, not on the black of JPEG.
+function uprightJpeg(image: Buffer): Promise<Buffer> {
+    return sharp(image)
         .rotate()
         .flatten({ background: "#ffffff" })
         .resize({ width: MAX_SIDE, height: MAX_SIDE, fit: "inside", withoutEnlargement: true })
         .jpeg({ quality: 85 })
         .toBuffer();
+}
+
+/**
+ * The "ocr" mode: the OCR model transcribes the image, then the description model describes it in one sentence and
+ * tells whether it is empty, from the transcription, the file name, the folder and the metadata. The transcription
+ * indexed is the OCR's. An invalid description is asked once more.
+ */
+export async function readByOcr(
+    ocr: VisionClient,
+    describer: AIProviderClient,
+    vision: ExtractionParameters["vision"],
+    image: Buffer,
+    context: ImageContext,
+): Promise<ImageReading> {
+    const jpeg = await uprightJpeg(image);
+
+    let transcription: ImageDescription;
+    try {
+        transcription = await withTimeout((signal) => retryWhileBusy(() => ocr.describeImage({
+            model: vision.modelName, image: jpeg, mimeType: "image/jpeg", prompt: OCR_PROMPT, maxTokens: MAX_TOKENS, temperature: 0,
+            contextLength: OCR_CONTEXT, keepAlive: KEEP_ALIVE, signal,
+        })), OCR_TIMEOUT_MS);
+    } catch (error) {
+        throw new Error(`OCR de l'image par ${vision.modelName} : ${userErrorMessage(error, true)}`, { cause: error });
+    }
+    // glm-ocr renders nothing for some blank pages: the description model tells from the rest.
+    const text = transcription.text.trim();
+
+    const prompt = [
+        OCR_DESCRIPTION_PROMPT,
+        `Fichier : ${context.name}`,
+        context.folder && `Dossier : ${context.folder}`,
+        ...context.metadata.map(([label, value]) => `${label} : ${value}`),
+        `Transcription :\n${text.slice(0, DESCRIBED_CHARS) || "(aucun texte reconnu)"}`,
+    ].filter(Boolean).join("\n\n");
+
+    const { modelName } = vision.description;
+    for (let attempt = 1; ; attempt++) {
+        let answer = "";
+        try {
+            await withTimeout((signal) => retryWhileBusy(async () => {
+                answer = "";
+                for await (const chunk of describer.chat({
+                    modelName, messages: [{ role: "user", content: prompt }], maxTokens: DESCRIPTION_TOKENS, temperature: attempt === 1 ? 0 : 0.7, think: false,
+                    format: OCR_DESCRIPTION_FORMAT, contextLength: DESCRIPTION_CONTEXT, repeatPenalty: 1.2, keepAlive: KEEP_ALIVE, signal,
+                })) answer += chunk.content;
+            }), DESCRIPTION_TIMEOUT_MS);
+        } catch (error) {
+            throw new Error(`Description de l'image par ${modelName} : ${userErrorMessage(error, true)}`, { cause: error });
+        }
+
+        let fields: VisionFields | null = null;
+        try {
+            fields = JSON.parse(answer);
+        } catch {
+            // Asked again.
+        }
+        const description = typeof fields?.description === "string" ? fields.description.trim() : "";
+        if (description && (fields?.contenu === "vide" || fields?.contenu === "informatif")) {
+            return {
+                text: text ? `Description : ${description}\n\nTranscription : ${text}` : `Description : ${description}`,
+                empty: !transcription.truncated && fields.contenu === "vide",
+                truncated: transcription.truncated,
+            };
+        }
+        if (attempt === 2) throw new Error(`Description de l'image par ${modelName} : réponse invalide (${answer.slice(0, 200) || "vide"}).`);
+    }
+}
+
+/**
+ * The description and the transcription of the image by the pipeline's reading: its vision model, or its OCR and
+ * description models. Throws with a message for the admin: an image the model did not read must not look indexed.
+ */
+export const describeImage: DescribeImage = async (vision, image, context) => {
+    if (vision.mode === "ocr") {
+        return readByOcr(
+            await visionProvider(vision, "OCR"),
+            await getPipelineProvider(vision.description, "description des images"),
+            vision, image, context,
+        );
+    }
+
+    const provider = await visionProvider(vision, "vision");
+    const jpeg = await uprightJpeg(image);
 
     let description: ImageDescription;
     try {
@@ -144,21 +283,23 @@ export const describeImage: DescribeImage = async (vision, image) => {
     }
 
     const { text, empty } = readVisionAnswer(description.text, description.truncated);
-    if (!text) {
+    if (!text && !empty) {
         throw new Error(`Lecture de l'image par ${vision.modelName} : réponse vide.`);
     }
 
     return { text, empty, truncated: description.truncated };
 };
 
-/** Whether the pipeline's vision model finds this stored description of an image empty: one short text request. */
+/** Whether the pipeline's reading model finds this stored description of an image empty: one short text request. */
 export async function describesEmptyImage(vision: ExtractionParameters["vision"], description: string): Promise<boolean> {
-    const provider = await getPipelineProvider(vision, "vision");
+    // The "ocr" mode's text model is its description one.
+    const model = vision.mode === "ocr" ? vision.description : vision;
+    const provider = await getPipelineProvider(model, "vision");
     let answer = "";
     await retryWhileBusy(async () => {
         answer = "";
         for await (const chunk of provider.chat({
-            modelName: vision.modelName,
+            modelName: model.modelName,
             messages: [{ role: "user", content: DESCRIPTION_PROMPT + description }],
             maxTokens: 50,
             format: DESCRIPTION_FORMAT,

@@ -16,13 +16,17 @@ export async function savePipelineParameters(
   await requireAdmin();
 
   try {
-    const { parameters: saved, collectionsLeft, imagesToReindex } = await updatePipelineParameters(parameters);
+    const { parameters: saved, collectionsLeft, imagesToReindex, imagesReadOtherwise, imageReadingChanged } = await updatePipelineParameters(parameters);
     // The setup warning, in the layout of every page, reads the pipeline: shown again from the steps saved.
     revalidatePath("/", "layout");
-    if (imagesToReindex > 0) {
+    if (imageReadingChanged) {
       return {
         parameters: saved,
-        warning: `Modèle de vision enregistré : ${imagesToReindex} image(s) déjà indexée(s) seront relues à la prochaine réindexation (Administration > Indexation), en restant cherchables d'ici là.`,
+        warning: [
+          "Lecture des images enregistrée : changer de méthode ou de modèle ne relit aucune image déjà lue, seul le bouton « Relire toutes les images » (Administration > Indexation) le fait.",
+          imagesToReindex > 0 && `${imagesToReindex} image(s) indexée(s) sans lecture seront lues à la prochaine réindexation (Administration > Indexation), en restant cherchables d'ici là.`,
+          imagesReadOtherwise > 0 && `${imagesReadOtherwise} image(s) sont lues par une autre méthode.`,
+        ].filter(Boolean).join(" "),
       };
     }
     return collectionsLeft > 0

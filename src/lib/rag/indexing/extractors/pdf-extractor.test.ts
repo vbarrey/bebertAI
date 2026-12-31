@@ -11,7 +11,7 @@ const params: ExtractionParameters = {
     ocrEnabled: true,
     ocrMinCharsPerPage: 50,
     ocrLanguages: ["fra", "eng"],
-    vision: { providerId: "", modelName: "" },
+    vision: { mode: "vision" as const, description: { providerId: "", modelName: "" }, providerId: "", modelName: "" },
 };
 
 const nativeText = "Cette page contient largement assez de texte natif pour être conservée telle quelle.";

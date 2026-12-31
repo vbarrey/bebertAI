@@ -29,16 +29,67 @@ type Props = {
   // Installed in Tesseract, read at page load.
   ocrLanguages: readonly string[];
   // The enabled models able to read images.
-  visionProviders: readonly {
-    id: string;
-    name: string;
-    models: { id: string; name: string; displayName: string | null }[];
-  }[];
+  visionProviders: readonly Provider[];
+  // The enabled generation models: the description models of the "OCR + description" mode.
+  descriptionProviders: readonly Provider[];
   onSave: (values: ExtractionParameters) => Promise<void>;
 };
 
+type Provider = {
+  id: string;
+  name: string;
+  models: { id: string; name: string; displayName: string | null }[];
+};
+
+type Model = { providerId: string; modelName: string };
+
 const NO_VISION = "none";
 const SEPARATOR = "|";
+
+function modelValue({ providerId, modelName }: Model): string {
+  return providerId && modelName ? `${providerId}${SEPARATOR}${modelName}` : NO_VISION;
+}
+
+function parseModel(value: string): Model {
+  // Provider ids never hold the separator, model names may hold other punctuation.
+  const index = value.indexOf(SEPARATOR);
+  return value === NO_VISION
+    ? { providerId: "", modelName: "" }
+    : { providerId: value.slice(0, index), modelName: value.slice(index + SEPARATOR.length) };
+}
+
+function ModelSelect({ id, value, providers, noneLabel, onChange }: {
+  id: string;
+  value: Model;
+  providers: readonly Provider[];
+  noneLabel: string;
+  onChange: (model: Model) => void;
+}) {
+  return (
+    <Select value={modelValue(value)} onValueChange={(selected) => onChange(parseModel(selected))}>
+      <SelectTrigger id={id}>
+        <SelectValue />
+      </SelectTrigger>
+
+      <SelectContent>
+        <SelectItem value={NO_VISION}>{noneLabel}</SelectItem>
+
+        {providers.map((provider) => (
+          <SelectGroup key={provider.id}>
+            <SelectSeparator />
+            <SelectLabel>{provider.name}</SelectLabel>
+
+            {provider.models.map((model) => (
+              <SelectItem key={model.id} value={`${provider.id}${SEPARATOR}${model.name}`}>
+                {model.displayName ?? model.name}
+              </SelectItem>
+            ))}
+          </SelectGroup>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
 
 // Other installed languages are shown by their Tesseract code.
 const LANGUAGE_LABELS: Record<string, string> = {
@@ -52,6 +103,7 @@ export function ExtractionPipelineForm({
   initialValues,
   ocrLanguages,
   visionProviders,
+  descriptionProviders,
   onSave,
 }: Props) {
   const [values, setValues] = useState(initialValues);
@@ -62,24 +114,17 @@ export function ExtractionPipelineForm({
   const languages = [...new Set([...ocrLanguages, ...values.ocrLanguages])];
 
   const { vision } = values;
-  const visionValue = vision.providerId && vision.modelName
-    ? `${vision.providerId}${SEPARATOR}${vision.modelName}`
-    : NO_VISION;
+  const ocrMode = vision.mode === "ocr";
+  // Refused by the schema: said here before saving.
+  const missingDescription = ocrMode && Boolean(vision.modelName) && !vision.description.modelName;
 
-  function setVision(value: string) {
-    // Provider ids never hold the separator, model names may hold other punctuation.
-    const index = value.indexOf(SEPARATOR);
-
-    setValues({
-      ...values,
-      vision: value === NO_VISION
-        ? { providerId: "", modelName: "" }
-        : { providerId: value.slice(0, index), modelName: value.slice(index + SEPARATOR.length) },
-    });
+  function setVision(changes: Partial<ExtractionParameters["vision"]>) {
+    setValues({ ...values, vision: { ...vision, ...changes } });
   }
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (missingDescription) return;
 
     setStatus("saving");
     setError(null);
@@ -184,38 +229,62 @@ export function ExtractionPipelineForm({
       </Field>
 
       <Field>
-        <FieldLabel htmlFor="pipeline-vision-model">Lecture des images</FieldLabel>
+        <FieldLabel htmlFor="pipeline-vision-mode">Lecture des images</FieldLabel>
 
-        <Select value={visionValue} onValueChange={setVision}>
-          <SelectTrigger id="pipeline-vision-model">
+        <Select value={vision.mode} onValueChange={(mode) => setVision({ mode: mode as typeof vision.mode })}>
+          <SelectTrigger id="pipeline-vision-mode">
             <SelectValue />
           </SelectTrigger>
 
           <SelectContent>
-            <SelectItem value={NO_VISION}>Aucune (nom et métadonnées seulement)</SelectItem>
-
-            {visionProviders.map((provider) => (
-              <SelectGroup key={provider.id}>
-                <SelectSeparator />
-                <SelectLabel>{provider.name}</SelectLabel>
-
-                {provider.models.map((model) => (
-                  <SelectItem key={model.id} value={`${provider.id}${SEPARATOR}${model.name}`}>
-                    {model.displayName ?? model.name}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            ))}
+            <SelectItem value="vision">Modèle de vision</SelectItem>
+            <SelectItem value="ocr">OCR + description</SelectItem>
           </SelectContent>
         </Select>
 
         <FieldDescription>
-          Le modèle décrit chaque image PNG ou JPEG en français et transcrit son texte dans sa langue d&apos;origine :
-          photos, schémas et documents scannés deviennent consultables par leur contenu. Un appel payant par image,
-          environ 0,1 ¢ avec Claude Haiku (davantage avec un modèle plus grand). Changer de modèle ne réindexe que
-          les images.
+          {ocrMode
+            ? "Un modèle d'OCR (glm-ocr sur Ollama, par exemple) transcrit chaque image PNG ou JPEG, puis un modèle de texte la décrit en une phrase à partir de la transcription, du nom du fichier et de son dossier. Gratuit en local, environ 7 s par page sur une carte graphique."
+            : "Le modèle décrit chaque image PNG ou JPEG en français et transcrit son texte dans sa langue d'origine : photos, schémas et documents scannés deviennent consultables par leur contenu. Un appel payant par image, environ 0,1 ¢ avec Claude Haiku (davantage avec un modèle plus grand)."}
+          {" "}Changer de méthode ou de modèle ne relit pas les images déjà lues : « Relire toutes les images »
+          (Administration &gt; Indexation) le fait.
         </FieldDescription>
       </Field>
+
+      <Field>
+        <FieldLabel htmlFor="pipeline-vision-model">{ocrMode ? "Modèle d'OCR" : "Modèle de vision"}</FieldLabel>
+
+        <ModelSelect
+          id="pipeline-vision-model"
+          value={vision}
+          providers={visionProviders}
+          noneLabel="Aucun (nom et métadonnées seulement)"
+          onChange={setVision}
+        />
+      </Field>
+
+      {ocrMode && (
+        <Field>
+          <FieldLabel htmlFor="pipeline-description-model">Modèle de description</FieldLabel>
+
+          <ModelSelect
+            id="pipeline-description-model"
+            value={vision.description}
+            providers={descriptionProviders}
+            noneLabel="Aucun"
+            onChange={(description) => setVision({ description })}
+          />
+
+          <FieldDescription>
+            Décrit l&apos;image en une phrase et repère les pages vides, sans relire l&apos;image : gemma3:4b sur
+            Ollama, par exemple, ou un modèle Claude.
+          </FieldDescription>
+        </Field>
+      )}
+
+      {missingDescription && (
+        <p className="text-sm text-destructive">Choisissez un modèle de description.</p>
+      )}
 
       {error && (
         <p className="text-sm text-destructive">

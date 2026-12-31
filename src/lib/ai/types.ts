@@ -27,6 +27,14 @@ export interface ChatRequestInput {
   think?: boolean;
   // JSON schema the answer must follow.
   format?: Record<string, unknown>;
+  // Ollama's context window (num_ctx): a local model with its default one may fill the GPU on its own.
+  contextLength?: number;
+  // Ollama only: above 1, tokens the answer already holds are less likely (repeat_penalty).
+  repeatPenalty?: number;
+  // Ollama only: how long the model stays loaded after the request (keep_alive, "10m").
+  keepAlive?: string;
+  // Cancels the request (Ollama, Anthropic).
+  signal?: AbortSignal;
 }
 
 export interface ChatChunk {

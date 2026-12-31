@@ -5,7 +5,7 @@ import { PipelineParametersSchema, PipelineParameters, requiresImageReindex, req
 import { prisma } from "@/lib/prisma";
 import { deleteChunksCollection } from "@/lib/qdrant/collections";
 import { flagIndexedDocumentsForReindex } from "@/lib/mutations/document";
-import { currentChunking, staleImagesWhere } from "@/lib/queries/admin-indexing";
+import { currentChunking, staleImagesWhere, unreadImagesWhere } from "@/lib/queries/admin-indexing";
 import { BundleJobKind, IndexingStatus, JobStatus } from "@prisma/client";
 import { listInstalledOcrLanguages } from "@/lib/rag/indexing/ocr";
 import { z } from "zod";
@@ -40,13 +40,15 @@ export async function getPipelineConfig(): Promise<PipelineConfig> {
  * Admin only (callers check). Embedding/extraction/chunking change: refused while any document of any user is
  * PENDING/PROCESSING or a bundle import is QUEUED/RUNNING; then every PROCESSED document is flagged NEEDREINDEX and
  * every user's collection deleted. Nothing is enqueued: the admin starts it from /admin/indexation.
- * A vision model change only makes the indexed images outdated (staleImagesWhere): they stay PROCESSED and
- * searchable, and the admin's reindexing reads them again.
+ * A change of the images' reading only makes the images never read outdated (staleImagesWhere): they stay PROCESSED
+ * and searchable, and the admin's reindexing reads them. The images read otherwise are not read again
+ * (sameChunking), unless the admin asks it (rereadImages).
  * A step on a provider gone since does not block saving the others: getPipelineProvider says so when it runs.
  * The check is safe because every path that enqueues writes PENDING first, then reads the configuration.
- * Returns the configuration saved, with the number of collections Qdrant failed to delete and of images to read again.
+ * Returns the configuration saved, with the number of collections Qdrant failed to delete, of images to read and of
+ * images read by another reading.
  */
-export async function updatePipelineParameters(parameters: unknown): Promise<PipelineConfig & { collectionsLeft: number; imagesToReindex: number }> {
+export async function updatePipelineParameters(parameters: unknown): Promise<PipelineConfig & { collectionsLeft: number; imagesToReindex: number; imagesReadOtherwise: number; imageReadingChanged: boolean }> {
   const current = await getPipelineConfig();
 
   const validatedParameters = parseParameters(parameters);
@@ -87,13 +89,17 @@ export async function updatePipelineParameters(parameters: unknown): Promise<Pip
   });
 
   const collectionsLeft = reindex ? await deleteStaleCollections() : 0;
-  const imagesToReindex = !reindex && requiresImageReindex(current.parameters, validatedParameters)
-    ? await prisma.document.count({
-      where: staleImagesWhere(currentChunking(validatedParameters, await getVisionModel(validatedParameters.extraction))),
-    })
-    : 0;
+  let imagesToReindex = 0;
+  let imagesReadOtherwise = 0;
+  const imageReadingChanged = !reindex && requiresImageReindex(current.parameters, validatedParameters);
+  if (imageReadingChanged) {
+    const vision = await getVisionModel(validatedParameters.extraction);
+    imagesToReindex = await prisma.document.count({ where: staleImagesWhere(currentChunking(validatedParameters, vision)) });
+    // None without a reading: the images read are then stale, indexed again from their name and metadata.
+    imagesReadOtherwise = Math.max(0, await prisma.document.count({ where: unreadImagesWhere(validatedParameters, vision) }) - imagesToReindex);
+  }
 
-  return { ...current, parameters: validatedParameters, collectionsLeft, imagesToReindex };
+  return { ...current, parameters: validatedParameters, collectionsLeft, imagesToReindex, imagesReadOtherwise, imageReadingChanged };
 }
 
 /**

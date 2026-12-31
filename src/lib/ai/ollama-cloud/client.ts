@@ -11,9 +11,9 @@ import { OllamaCloudConfiguration } from "./config";
 export class OllamaCloudClient {
   constructor(private readonly config: OllamaCloudConfiguration) {}
 
-  async *chat(input: OllamaChatRequest): AsyncGenerator<OllamaChatChunk> {
+  async *chat(input: OllamaChatRequest, signal?: AbortSignal): AsyncGenerator<OllamaChatChunk> {
     let hasContent = false;
-    for await (const chunk of this.chatStream(input)) {
+    for await (const chunk of this.chatStream(input, signal)) {
       if (chunk.done && !hasContent && !chunk.message.content) {
         throw new OllamaError(
           chunk.done_reason === "length"
@@ -33,10 +33,11 @@ export class OllamaCloudClient {
   }
 
   // Every NDJSON line of /api/chat as Ollama sends it: tool calls included.
-  async *chatStream(input: OllamaChatRequest): AsyncGenerator<OllamaChatResponse> {
+  async *chatStream(input: OllamaChatRequest, signal?: AbortSignal): AsyncGenerator<OllamaChatResponse> {
     const res = await this.request("/api/chat", {
       method: "POST",
       body: JSON.stringify(input),
+      signal,
     });
 
     if (!res.body) {

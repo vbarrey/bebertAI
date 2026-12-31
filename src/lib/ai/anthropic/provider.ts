@@ -42,7 +42,7 @@ export class AnthropicProvider implements AIProviderClient, ToolCallingClient, V
 
 
   async *chat(appInput: ChatRequestInput): AsyncGenerator<ChatChunk> {
-    const stream = this.client.messages.stream(toAnthropicChatRequest(appInput));
+    const stream = this.client.messages.stream(toAnthropicChatRequest(appInput), { signal: appInput.signal });
 
     let hasContent = false;
     try {
@@ -110,7 +110,7 @@ export class AnthropicProvider implements AIProviderClient, ToolCallingClient, V
   async describeImage(input: DescribeImageRequest): Promise<ImageDescription> {
     let message: Anthropic.Message;
     try {
-      message = await this.client.messages.stream(toAnthropicVisionRequest(input)).finalMessage();
+      message = await this.client.messages.stream(toAnthropicVisionRequest(input), { signal: input.signal }).finalMessage();
     } catch (error) {
       throw toAnthropicError(error);
     }

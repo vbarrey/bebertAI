@@ -26,7 +26,7 @@ import {
 
 import { INDEXING_STAGE_LABELS, IndexingStage } from "@/lib/queue/types";
 import { getPipelineProvider, getVisionModel, PipelineConfig } from "@/lib/pipeline/config";
-import { chunkingSignature, PipelineParametersSchema, usesVision } from "@/lib/pipeline/parameters";
+import { chunkingSignature, PipelineParametersSchema, sameChunking, usesVision } from "@/lib/pipeline/parameters";
 import { KEPT_CHUNKS_WARNING, keepsChunksWithoutFile, reusesChunks } from "@/lib/rag/indexing/reindex";
 import { prisma } from "@/lib/prisma";
 import type { Chunk } from "@prisma/client";
@@ -46,9 +46,10 @@ export type IndexingJobData = {
 const NAME = "Document-Indexing-Worker";
 
 // Each document takes a CPU slot to be extracted, then a GPU slot to be embedded: the CPU extracts the next documents
-// while the GPU embeds one, neither waits for the other. An image read by the vision model takes a vision slot
-// instead of the CPU one: it waits for a remote API. The worker holds as many documents again as extracting ones:
-// documents extracted and waiting for the GPU do not stop the extraction.
+// while the GPU embeds one, neither waits for the other. An image read by the vision model, or by OCR and
+// description, takes a vision slot instead of the CPU one: it waits for a remote API, or for a local GPU shared with
+// the embedding. The worker holds as many documents again as extracting ones: documents extracted and waiting for the
+// GPU do not stop the extraction.
 const cpuSlot = createLimiter(env.INDEXING_CPU_SLOTS);
 const visionSlot = createLimiter(env.INDEXING_VISION_SLOTS);
 const gpuSlot = createLimiter(env.INDEXING_GPU_SLOTS);
@@ -122,7 +123,9 @@ async function initialize() {
         // Shown with the completion: the document was indexed, but not quite as asked.
         let warning: string | undefined;
         // An image found empty by the same reading: nothing to read nor to embed again.
-        let empty = document.emptyContent === true && document.chunkedWith === signature;
+        let empty = document.emptyContent === true && sameChunking(document.chunkedWith, signature);
+        // Its vectors deleted again: a process stopped between the marking and the deletion left them in Qdrant.
+        if (empty) await serializeCollectionWrites(() => deleteDocumentEmbeddings(document.userId, document.id));
 
         if (!empty && !reusesChunks(document, existingChunks.length, signature)) {
           await updateProgress(IndexingStage.WAITING_EXTRACTION);

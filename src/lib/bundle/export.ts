@@ -14,7 +14,7 @@ import { qdrant } from "@/lib/qdrant/client";
 import { chunksCollection } from "@/lib/qdrant/collections";
 import { getQdrantPointId } from "@/lib/qdrant/ids";
 import { getPipelineConfig } from "@/lib/pipeline/runtime";
-import { CHUNKING_VERSION, chunkingSignature } from "@/lib/pipeline/parameters";
+import { CHUNKING_VERSION, chunkingSignature, sameChunking } from "@/lib/pipeline/parameters";
 import { getPipelineProvider, getVisionModel } from "@/lib/pipeline/config";
 import { embeddingQueryText } from "@/lib/rag/embedding/embedder";
 import { getDocumentFilePath, withDocumentFile } from "@/lib/documents/storage";
@@ -159,7 +159,7 @@ export async function runExportJob(jobId: string): Promise<void> {
                 driveAccount: document.driveAccountEmail,
                 sourcePath: document.sourcePath,
                 // Its chunks were not made as the manifest says (indexed before a chunking change): chunked again there.
-                stale: document.chunkedWith !== chunkingSignature(parameters, document.format, vision),
+                stale: !sameChunking(document.chunkedWith, chunkingSignature(parameters, document.format, vision)),
                 emptyContent: document.emptyContent,
                 file,
             };

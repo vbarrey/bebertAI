@@ -65,7 +65,13 @@ export const BundleManifestSchema = z.object({
     // How the chunks were made: the same as the importing pipeline's, a reindex only embeds them again.
     extraction: ExtractionParametersSchema,
     // The vision model that read the images (getVisionModel), missing when none did.
-    vision: z.object({ providerType: z.string(), modelName: z.string() }).optional(),
+    vision: z.object({
+        providerType: z.string(),
+        modelName: z.string(),
+        mode: z.literal("ocr").optional(),
+        description: z.object({ providerType: z.string(), modelName: z.string() }).optional(),
+        version: z.number().int().positive().optional(),
+    }).optional(),
     chunking: z.object({
         chunkSize: z.number().int().positive(),
         chunkOverlap: z.number().int().nonnegative(),

@@ -5,7 +5,10 @@ import { after, before, describe, it } from "node:test";
 
 import { createTestDatabase } from "@/lib/test-database";
 
-import type { IndexingStatus } from "@prisma/client";
+import type { IndexingStatus, Prisma } from "@prisma/client";
+
+import { defaultPipelineParameters } from "@/lib/pipeline/default";
+import { chunkingSignature } from "@/lib/pipeline/parameters";
 
 // A database of its own (src/lib/test-database.ts): created before the modules reading DATABASE_URL are loaded.
 const database = createTestDatabase("admin-indexing");
@@ -55,14 +58,14 @@ describe("admin indexing overview: every user's documents and jobs", () => {
   });
 
   it("counts the documents of both users, every status present", async () => {
-    const { counts, stale } = await queries.getIndexingOverview(CURRENT);
+    const { counts, stale } = await queries.getIndexingOverview(CURRENT, { id: { in: [] } });
 
     assert.deepEqual(counts, { UNPLANNED: 0, PENDING: 0, PROCESSING: 0, PROCESSED: 4, FAILED: 1, CANCELLED: 1, NEEDREINDEX: 2 });
     assert.equal(stale, 4);
   });
 
   it("returns the jobs of both users with their owner, latest first", async () => {
-    const { jobs } = await queries.getIndexingOverview(CURRENT);
+    const { jobs } = await queries.getIndexingOverview(CURRENT, { id: { in: [] } });
 
     assert.deepEqual(
       jobs.map((job) => [job.user.email, job.document.displayName, job.status, job.errorMessage]),
@@ -92,6 +95,31 @@ describe("admin indexing overview: every user's documents and jobs", () => {
     );
 
     assert.deepEqual(await names(queries.FAILED_DOCUMENTS_WHERE), ["alice-failed.txt", "bob-cancelled.txt"]);
+  });
+
+  it("does not send back the images read by another reading, and finds them for « Relire toutes les images »", async () => {
+    const carol = await prisma.user.create({ data: { id: "carol", name: "Carol", email: "carol@example.com" } });
+    const parameters = { extraction: defaultPipelineParameters.extraction, chunking: defaultPipelineParameters.chunking };
+    const haiku = { providerType: "ANTHROPIC", modelName: "claude-haiku-5-5" };
+    const ocr = { providerType: "OLLAMA_LOCAL", modelName: "glm-ocr", mode: "ocr" as const, description: { providerType: "OLLAMA_LOCAL", modelName: "gemma3:4b" }, version: 1 };
+    const image = (name: string, chunkedWith: string | null) => prisma.document.create({
+      data: { userId: carol.id, displayName: name, format: "JPEG", checksum: name, sourceType: "LOCAL", indexingStatus: "PROCESSED", chunkedWith },
+    });
+    await image("haiku.jpg", chunkingSignature(parameters, "JPEG", haiku));
+    await image("ocr.jpg", chunkingSignature(parameters, "JPEG", ocr));
+    await image("unread.jpg", chunkingSignature(parameters, "JPEG"));
+
+    const names = async (where: Prisma.DocumentWhereInput) =>
+      (await prisma.document.findMany({ where: { AND: [where, { userId: carol.id }] }, select: { displayName: true }, orderBy: { displayName: "asc" } }))
+        .map((document) => document.displayName);
+
+    // The pipeline now reads by OCR: only the image never read is to reindex.
+    assert.deepEqual(await names(queries.staleDocumentsWhere(queries.currentChunking(parameters, ocr))), ["unread.jpg"]);
+    assert.deepEqual(await names(queries.unreadImagesWhere(parameters, ocr)), ["haiku.jpg", "unread.jpg"]);
+    // Haiku's signature is the one of the images read before the modes: unchanged, not stale.
+    assert.deepEqual(await names(queries.staleDocumentsWhere(queries.currentChunking(parameters, haiku))), ["unread.jpg"]);
+    // No reading: nothing to read again.
+    assert.deepEqual(await names(queries.unreadImagesWhere(parameters, undefined)), []);
   });
 
   // Run last: they add documents and jobs.
