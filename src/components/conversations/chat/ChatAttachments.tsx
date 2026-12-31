@@ -183,7 +183,7 @@ export function AttachmentTray({ files, onRemove, progress, filesError, destinat
           {destinations.map((option) => (
             <label
               key={option}
-              className="flex h-11 cursor-pointer items-center justify-center rounded-[11px] px-2.5 text-xs font-medium text-muted-foreground has-checked:bg-primary has-checked:text-primary-foreground has-focus-visible:ring-2 has-focus-visible:ring-ring has-disabled:cursor-not-allowed sm:h-6 sm:rounded-full"
+              className="flex h-11 cursor-pointer items-center justify-center rounded-[11px] px-2.5 text-center text-xs leading-tight font-medium text-muted-foreground has-checked:bg-primary has-checked:text-primary-foreground has-focus-visible:ring-2 has-focus-visible:ring-ring has-disabled:cursor-not-allowed sm:h-6 sm:rounded-full"
             >
               <input
                 type="radio"
@@ -204,14 +204,14 @@ export function AttachmentTray({ files, onRemove, progress, filesError, destinat
         <div className="flex flex-col gap-2 rounded-xl border border-border bg-card p-3 text-sm sm:flex-row sm:flex-wrap sm:items-center sm:border-0 sm:bg-transparent sm:p-0 sm:text-xs">
           <p className="sm:mr-auto">{unreadable}</p>
           <div className="grid grid-cols-2 gap-2 sm:flex">
-            <Button asChild variant="outline" className="h-11 rounded-xl sm:h-7 sm:rounded-full">
+            <Button asChild variant="outline" className="h-11 rounded-xl whitespace-normal leading-tight sm:h-7 sm:rounded-full">
               <Link href="/documents">
                 <span className="sm:hidden">Indexer dans Mes documents</span>
                 <span className="hidden sm:inline">Les indexer depuis Mes documents</span>
               </Link>
             </Button>
             {compatibleModel && (
-              <Button type="button" className="h-11 rounded-xl sm:h-7 sm:rounded-full" onClick={compatibleModel.select}>
+              <Button type="button" className="h-11 rounded-xl whitespace-normal leading-tight sm:h-7 sm:rounded-full" onClick={compatibleModel.select}>
                 <span className="sm:hidden">Changer de modèle</span>
                 <span className="hidden sm:inline">{`Passer à ${compatibleModel.label}`}</span>
               </Button>
