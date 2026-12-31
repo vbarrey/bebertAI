@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { createLimiter, createStageGate, mapWithConcurrency } from "./concurrency";
+import { createLimiter, mapWithConcurrency } from "./concurrency";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -65,34 +65,5 @@ describe("createLimiter", () => {
         assert.deepEqual(results.map((result) => result.status), ["rejected", "fulfilled", "fulfilled", "fulfilled"]);
         // The slots are free again.
         assert.equal(await limit(async () => "free"), "free");
-    });
-});
-
-describe("createStageGate", () => {
-    it("runs one stage at a time, in batches, at most `parallel` calls at once", async () => {
-        const run = createStageGate(2, 3);
-        const log: string[] = [];
-        let running = 0;
-        let maxRunning = 0;
-        const call = (stage: string) => run(stage, async () => {
-            running++;
-            maxRunning = Math.max(maxRunning, running);
-            log.push(stage);
-            await sleep(2);
-            running--;
-        });
-
-        // Each page: its OCR, then its description.
-        await Promise.all(Array.from({ length: 5 }, () => call("ocr").then(() => call("description"))));
-
-        assert.equal(maxRunning, 2);
-        // Never both stages at once: a batch of 3 OCR while the descriptions wait, then the rest.
-        assert.deepEqual(log, ["ocr", "ocr", "ocr", "description", "description", "description", "ocr", "ocr", "description", "description"]);
-    });
-
-    it("goes on after a failed call", async () => {
-        const run = createStageGate(1, 1);
-        await assert.rejects(run("ocr", async () => { throw new Error("Ollama down"); }), /Ollama down/);
-        assert.equal(await run("description", async () => "ok"), "ok");
     });
 });

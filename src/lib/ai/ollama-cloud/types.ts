@@ -96,7 +96,6 @@ export interface OllamaEmbedRequest {
   input: string[];
   options?: {
     num_ctx?: number;
-    repeat_penalty?: number;
   };
 }
 

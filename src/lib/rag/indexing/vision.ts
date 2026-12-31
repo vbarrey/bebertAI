@@ -7,8 +7,6 @@ import { userErrorMessage } from "@/lib/ai/chat/error-message";
 import { getPipelineProvider } from "@/lib/pipeline/config";
 import type { ExtractionParameters } from "@/lib/pipeline/parameters";
 import type { ImageMetadata } from "./indexing-utils";
-import { createStageGate } from "@/lib/concurrency";
-import { env } from "@/lib/env";
 
 // What the model calls "vide", in both prompts: the page is then indexed without chunk nor vector.
 const EMPTY_DEFINITION =
@@ -152,25 +150,23 @@ const DESCRIPTION_CONTEXT = 4096;
 // One sentence and the verdict: a small model caught in a loop ("…verwaltungsverwaltung…") is cut short, its invalid
 // answer asked once more at a higher temperature (at 0, the same loop again).
 const DESCRIPTION_TOKENS = 200;
-// Each model stays loaded between its batches (Ollama's default: 5 minutes).
+// The models stay loaded through a pause of the indexing (Ollama's default: 5 minutes).
 const KEEP_ALIVE = "15m";
 
 /**
- * The GPU stages of the worker's process (OCR, description, embedding): one at a time, in batches of
- * INDEXING_OCR_BATCH, INDEXING_VISION_SLOTS calls at once. On a local GPU that cannot hold the three models, each is
- * loaded once per batch instead of once per page; on one that holds them (their num_ctx above), the stages would only
- * lose their overlap: measured 4,8 images/min in batches against 6,7 without, on a 12 GB GPU. Off by default.
+ * `call` given a signal aborted after `ms`: the request is cancelled where the provider takes the signal (Ollama,
+ * Anthropic), and given up anyway elsewhere.
  */
-export const gpuStage: <T>(stage: string, fn: () => Promise<T>) => Promise<T> = env.INDEXING_OCR_BATCH > 0
-    ? createStageGate(env.INDEXING_VISION_SLOTS, env.INDEXING_OCR_BATCH)
-    : (_stage, fn) => fn();
-
-function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+function withTimeout<T>(call: (signal: AbortSignal) => Promise<T>, ms: number): Promise<T> {
+    const controller = new AbortController();
     let timer: NodeJS.Timeout | undefined;
     return Promise.race([
-        promise,
+        call(controller.signal),
         new Promise<never>((_, reject) => {
-            timer = setTimeout(() => reject(new Error(`pas de réponse en ${ms / 1000} s`)), ms);
+            timer = setTimeout(() => {
+                reject(new Error(`pas de réponse en ${ms / 1000} s`));
+                controller.abort();
+            }, ms);
         }),
     ]).finally(() => clearTimeout(timer));
 }
@@ -209,10 +205,10 @@ export async function readByOcr(
 
     let transcription: ImageDescription;
     try {
-        transcription = await gpuStage("ocr", () => withTimeout(retryWhileBusy(() => ocr.describeImage({
+        transcription = await withTimeout((signal) => retryWhileBusy(() => ocr.describeImage({
             model: vision.modelName, image: jpeg, mimeType: "image/jpeg", prompt: OCR_PROMPT, maxTokens: MAX_TOKENS, temperature: 0,
-            contextLength: OCR_CONTEXT, keepAlive: KEEP_ALIVE,
-        })), OCR_TIMEOUT_MS));
+            contextLength: OCR_CONTEXT, keepAlive: KEEP_ALIVE, signal,
+        })), OCR_TIMEOUT_MS);
     } catch (error) {
         throw new Error(`OCR de l'image par ${vision.modelName} : ${userErrorMessage(error, true)}`, { cause: error });
     }
@@ -231,13 +227,13 @@ export async function readByOcr(
     for (let attempt = 1; ; attempt++) {
         let answer = "";
         try {
-            await gpuStage("description", () => withTimeout(retryWhileBusy(async () => {
+            await withTimeout((signal) => retryWhileBusy(async () => {
                 answer = "";
                 for await (const chunk of describer.chat({
                     modelName, messages: [{ role: "user", content: prompt }], maxTokens: DESCRIPTION_TOKENS, temperature: attempt === 1 ? 0 : 0.7, think: false,
-                    format: OCR_DESCRIPTION_FORMAT, contextLength: DESCRIPTION_CONTEXT, repeatPenalty: 1.2, keepAlive: KEEP_ALIVE,
+                    format: OCR_DESCRIPTION_FORMAT, contextLength: DESCRIPTION_CONTEXT, repeatPenalty: 1.2, keepAlive: KEEP_ALIVE, signal,
                 })) answer += chunk.content;
-            }), DESCRIPTION_TIMEOUT_MS));
+            }), DESCRIPTION_TIMEOUT_MS);
         } catch (error) {
             throw new Error(`Description de l'image par ${modelName} : ${userErrorMessage(error, true)}`, { cause: error });
         }

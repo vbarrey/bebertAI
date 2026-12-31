@@ -236,8 +236,7 @@ Dans `.env` :
 
 - `INDEXING_CPU_SLOTS` (2) : documents extraits en même temps (texte, OCR).
 - `INDEXING_GPU_SLOTS` (1) : documents envoyés à l'embedding en même temps. 1 avec Ollama sur la même machine, davantage avec une API distante.
-- `INDEXING_VISION_SLOTS` (4) : images lues en même temps par le modèle de vision (appels distants, sans CPU ni GPU), ou requêtes en même temps à chaque étape du mode « OCR + description » ; à baisser si le fournisseur limite le débit (erreurs 429). Avec Ollama local, 1 ou 2, et `OLLAMA_NUM_PARALLEL` au moins égal côté Ollama.
-- `INDEXING_OCR_BATCH` (0, désactivé) : mode « OCR + description », nombre d'images passées à l'OCR à la suite avant leur description puis leur embedding, pour qu'un GPU trop petit pour les trois modèles ne charge chacun qu'une fois par lot (32 par exemple). Inutile quand les modèles tiennent ensemble : les étapes perdent alors leur recouvrement (4,8 images/min par lots contre 6,7 sans, sur 12 Go).
+- `INDEXING_VISION_SLOTS` (4) : images lues en même temps par le modèle de vision (appels distants, sans CPU ni GPU), ou par OCR et description ; à baisser si le fournisseur limite le débit (erreurs 429). Avec Ollama local, 1 ou 2, et `OLLAMA_NUM_PARALLEL` au moins égal côté Ollama. Changer de méthode de lecture des images, ou de modèle (vision, OCR ou description), ne relit aucune image déjà lue : seul le bouton « Relire toutes les images avec la méthode actuelle » (Administration > Indexation) le fait.
 - `INDEXING_OCR_THREADS` (tous les cœurs moins deux) : processus Tesseract pour tout le worker, en priorité basse.
 
 Mesurer avec le test de charge (`npm run bench:load`, voir `scripts/load-test.ts`) et le débit d'indexation (`npm run bench:throughput`, voir `scripts/bench-throughput.ts`).

@@ -33,6 +33,8 @@ export interface ChatRequestInput {
   repeatPenalty?: number;
   // Ollama only: how long the model stays loaded after the request (keep_alive, "10m").
   keepAlive?: string;
+  // Cancels the request (Ollama, Anthropic).
+  signal?: AbortSignal;
 }
 
 export interface ChatChunk {
@@ -73,10 +75,6 @@ export type EmbedRequest = {
   input: string[];
   // Tokens reserved per request; the model default when unset.
   contextLength?: number;
-  // Ollama only: above 1, tokens the answer already holds are less likely (repeat_penalty).
-  repeatPenalty?: number;
-  // Ollama only: how long the model stays loaded after the request (keep_alive, "10m").
-  keepAlive?: string;
   // Runs the model on the CPU, leaving the VRAM to the chat model.
   cpuOnly?: boolean;
   // Models embedding a query and a document differently (Voyage); ignored by Ollama.

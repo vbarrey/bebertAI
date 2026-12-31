@@ -48,7 +48,7 @@ export async function getPipelineConfig(): Promise<PipelineConfig> {
  * Returns the configuration saved, with the number of collections Qdrant failed to delete, of images to read and of
  * images read by another reading.
  */
-export async function updatePipelineParameters(parameters: unknown): Promise<PipelineConfig & { collectionsLeft: number; imagesToReindex: number; imagesReadOtherwise: number }> {
+export async function updatePipelineParameters(parameters: unknown): Promise<PipelineConfig & { collectionsLeft: number; imagesToReindex: number; imagesReadOtherwise: number; imageReadingChanged: boolean }> {
   const current = await getPipelineConfig();
 
   const validatedParameters = parseParameters(parameters);
@@ -91,14 +91,15 @@ export async function updatePipelineParameters(parameters: unknown): Promise<Pip
   const collectionsLeft = reindex ? await deleteStaleCollections() : 0;
   let imagesToReindex = 0;
   let imagesReadOtherwise = 0;
-  if (!reindex && requiresImageReindex(current.parameters, validatedParameters)) {
+  const imageReadingChanged = !reindex && requiresImageReindex(current.parameters, validatedParameters);
+  if (imageReadingChanged) {
     const vision = await getVisionModel(validatedParameters.extraction);
     imagesToReindex = await prisma.document.count({ where: staleImagesWhere(currentChunking(validatedParameters, vision)) });
     // None without a reading: the images read are then stale, indexed again from their name and metadata.
     imagesReadOtherwise = Math.max(0, await prisma.document.count({ where: unreadImagesWhere(validatedParameters, vision) }) - imagesToReindex);
   }
 
-  return { ...current, parameters: validatedParameters, collectionsLeft, imagesToReindex, imagesReadOtherwise };
+  return { ...current, parameters: validatedParameters, collectionsLeft, imagesToReindex, imagesReadOtherwise, imageReadingChanged };
 }
 
 /**
