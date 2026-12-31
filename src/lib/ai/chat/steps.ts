@@ -7,6 +7,7 @@ export const CHAT_STEPS = {
   SEARCHING: "Recherche",
   LISTING: "Liste des documents",
   READING: "Lecture",
+  // voir_fichier, labelled « A regardé <nom> ».
   VIEWING: "Lecture d'un fichier joint",
 } as const;
 

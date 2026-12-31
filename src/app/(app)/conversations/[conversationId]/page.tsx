@@ -47,6 +47,7 @@ export default async function ConversationPage({ params }: ConversationPageProps
         title={conversation.title}
         messages={conversation.messages}
         model={conversation.model}
+        inProject={!!conversation.project}
       />
     </div>
   );

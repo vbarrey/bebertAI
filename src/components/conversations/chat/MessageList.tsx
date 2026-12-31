@@ -6,6 +6,7 @@ import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Markdown } from "@/components/ui/markdown"
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { ChatProgress } from "./ChatProgress";
+import { MessageAttachments } from "./ChatAttachments";
 import { AnswerMarkdown, ChatSources } from "./ChatSources";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowDown, Check, Copy, MessageSquareText, RefreshCw, RotateCcw, TriangleAlert } from "lucide-react";
@@ -68,13 +69,20 @@ export function MessageList({ messages, isStreaming, hasIndexedDocuments, onAskA
         <div className="flex w-full flex-col gap-12 px-4 pt-12">
           {messages.map((message, index) => {
             const isLast = index === messages.length - 1;
+            // Asked again, the question would go without its files (the server drops them): not offered.
+            const canAskAgain = isLast && !isStreaming && !messages[index - 1]?.attachments?.length;
 
             switch (message.role) {
               case MessageRole.USER:
                 return (
-                  <Bubble variant="tinted" align="end" key={message.id}>
-                    <BubbleContent className="text-base whitespace-pre-wrap">{message.content}</BubbleContent>
-                  </Bubble>
+                  <div key={message.id} className="flex flex-col items-end gap-2">
+                    {!!message.attachments?.length && <MessageAttachments attachments={message.attachments} />}
+                    {message.content && (
+                      <Bubble variant="tinted" align="end">
+                        <BubbleContent className="text-base whitespace-pre-wrap">{message.content}</BubbleContent>
+                      </Bubble>
+                    )}
+                  </div>
                 );
               case MessageRole.ASSISTANT:
                 if (message.status === MessageStatus.FAILED)
@@ -87,7 +95,7 @@ export function MessageList({ messages, isStreaming, hasIndexedDocuments, onAskA
                           {/* The cause is only known while the page is open: a saved failure has no message. */}
                           {message.error ?? "La génération de la réponse a échoué."}
                         </p>
-                        {isLast && !isStreaming && (
+                        {canAskAgain && (
                           <Button variant="outline" size="sm" className="mt-3 gap-2" onClick={onAskAgain}>
                             <RotateCcw className="size-3.5" />
                             Réessayer
@@ -128,7 +136,7 @@ export function MessageList({ messages, isStreaming, hasIndexedDocuments, onAskA
                             </Button>
                           )}
 
-                          {isLast && !isStreaming && (
+                          {canAskAgain && (
                             <Button
                               variant="ghost"
                               size="icon"
