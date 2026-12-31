@@ -75,9 +75,9 @@ est :
 ```
 
 puis `step`, `sources`, `content`… comme aujourd'hui. Les étapes de l'agent gagnent la clé `VIEWING`, libellé
-`A regardé <nom>` (outil `voir_fichier`).
+`A regardé <nom>` (outil `voir_fichier`) ; libellé par défaut « Lecture d'un fichier joint ».
 
-## Forme d'une pièce jointe : `ChatAttachment`
+## Forme d'une pièce jointe : `ChatAttachment` (`src/types/chat.ts`)
 
 Dans l'événement ci-dessus et dans `ChatMessage.attachments` (messages chargés par `getConversationWithMessages`,
 tableau vide si aucune) :
