@@ -8,6 +8,11 @@
 # only the ceiling checked at startup. They start one after the other. On Windows, a full GPU spills into shared
 # memory without error, and everything slows down: keep 1 GB free (nvidia-smi) and nothing of Ollama on the GPU.
 # Published on 127.0.0.1 only: vLLM has no key here, and Docker's published ports bypass the host firewall.
+# Sleep mode (--enable-sleep-mode, its /sleep, /wake_up and /is_sleeping endpoints need VLLM_SERVER_DEV_MODE=1): the
+# full pause of the indexing (Administration > Indexation) puts them to sleep at level 1, the weights in the RAM and the
+# KV cache dropped. Measured on GLM-OCR: 3.5 GiB of 4.5 freed in 3 s, the CUDA context (about 1 GB) stays. Level 2
+# would free the RAM too, but a /wake_up does not reload the weights. A request to a sleeping instance hangs or kills
+# its engine: the pause waits for the pages being read, and the resume wakes them up before the queue goes on.
 
 x-vllm: &vllm
   image: vllm/vllm-openai:v0.36.0
@@ -17,6 +22,7 @@ x-vllm: &vllm
     - hf-cache:/root/.cache/huggingface
   environment:
     HF_TOKEN: ${HF_TOKEN:-}
+    VLLM_SERVER_DEV_MODE: "1"
   deploy:
     resources:
       reservations:
@@ -45,6 +51,7 @@ services:
       --max-model-len 6144
       --kv-cache-dtype fp8
       --max-num-seqs 16
+      --enable-sleep-mode
       --limit-mm-per-prompt '{"image":1,"video":0}'
       --mm-processor-kwargs '{"size":{"shortest_edge":12544,"longest_edge":2458624}}'
 
@@ -62,6 +69,7 @@ services:
       --max-model-len 4096
       --kv-cache-dtype fp8
       --max-num-seqs 16
+      --enable-sleep-mode
       --default-chat-template-kwargs '{"enable_thinking":false}'
 
   # Embedding of the chunks: Qwen3-Embedding-4B quantized in FP8 at load. Not the vectors of Ollama's Q8: switching to
@@ -82,6 +90,7 @@ services:
       --kv-cache-dtype fp8
       --max-model-len 2048
       --max-num-seqs 32
+      --enable-sleep-mode
 
 volumes:
   hf-cache:

@@ -23,6 +23,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { TruncatedText } from "@/components/ui/truncated-text";
+import type { IndexingPause } from "@/lib/queue/pause";
+import { IndexingPauseControl, PauseBadge } from "./IndexingPauseControl";
 
 const JOB_STATUS: Record<JobStatus, { label: string; variant: "outline" | "secondary" | "destructive" }> = {
   QUEUED: { label: "En file", variant: "outline" },
@@ -56,8 +58,10 @@ function DateTime({ value }: { value: Date | null }) {
   );
 }
 
-export function IndexingAdmin({ overview: { counts, stale, empty, unreadImages, jobs }, readingEstimate }: {
+export function IndexingAdmin({ overview: { counts, stale, empty, unreadImages, jobs }, pause, readingEstimate }: {
   overview: IndexingOverview;
+  // null: Redis out of reach.
+  pause: IndexingPause | null;
   // How long and how much reading the unread images takes.
   readingEstimate: string;
 }) {
@@ -77,7 +81,11 @@ export function IndexingAdmin({ overview: { counts, stale, empty, unreadImages, 
     startTransition(async () => {
       const { queued, error } = await action();
 
-      if (queued > 0) toast.success(`${queued} document(s) mis en file d'indexation.`);
+      if (queued > 0) {
+        toast.success(pause?.paused
+          ? `${queued} document(s) mis en file : l'indexation est en pause, ils seront traités à la reprise.`
+          : `${queued} document(s) mis en file d'indexation.`);
+      }
       if (error) toast.error(error);
     });
   }
@@ -86,7 +94,10 @@ export function IndexingAdmin({ overview: { counts, stale, empty, unreadImages, 
     <div className="h-full overflow-y-auto">
       <div className="container flex w-full max-w-6xl flex-col gap-8 p-4">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-xl">Indexation</h2>
+          <div className="flex items-center gap-2">
+            <h2 className="text-xl">Indexation</h2>
+            <PauseBadge pause={pause} />
+          </div>
           <Button variant="outline" size="sm" onClick={() => router.refresh()}>
             <RefreshCw />
             Actualiser
@@ -96,6 +107,11 @@ export function IndexingAdmin({ overview: { counts, stale, empty, unreadImages, 
         <p className="text-sm text-muted-foreground">
           Cette page montre l&apos;indexation des documents de tous les utilisateurs : leurs noms et les erreurs, jamais leur contenu.
         </p>
+
+        <section className="space-y-3">
+          <h3 className="font-medium">File d&apos;indexation</h3>
+          <IndexingPauseControl pause={pause} />
+        </section>
 
         <section className="space-y-3">
           <h3 className="font-medium">Documents</h3>
