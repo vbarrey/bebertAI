@@ -111,6 +111,8 @@ export function Chat({ conversationId, title: initialTitle, messages, providersM
               error = event.message;
               continue;
             }
+            // Shown by the attachments UI (feat/chat-attachments-ui).
+            if (event.type === "attachments") continue;
 
             updateLastMessage((last) =>
               event.type === "step" ? { ...last, step: event.step }

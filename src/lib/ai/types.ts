@@ -1,5 +1,6 @@
 import type { Capability } from "@prisma/client";
 import type { ChatStep } from "./chat/steps";
+import type { ChatAttachment } from "@/types/chat";
 
 export interface AIModelInfo {
   name: string;
@@ -14,9 +15,17 @@ export interface AIModelInfo {
   requiresCredits?: boolean;
 }
 
+/** A file given to the model with a message or a tool result, its data in base64. */
+export type MessageFile =
+  | { type: "image"; mimeType: "image/png" | "image/jpeg"; data: string }
+  // Anthropic reads the PDF itself; the other providers get its text, framed (pdfFilesAsText).
+  | { type: "pdf"; name: string; data: string; text: string; pages: number };
+
 export interface Message {
     role: "system" | "user" | "assistant";
     content: string;
+    // User messages only: the files joined to the question being answered.
+    files?: MessageFile[];
 }
 
 export interface ChatRequestInput {
@@ -44,6 +53,8 @@ export interface ChatChunk {
 
 // One NDJSON line of /api/chat: progress steps until the answer starts, then its content.
 export type ChatStreamEvent =
+  // First, when the question has files: as saved (docs/chat-attachments.md).
+  | { type: "attachments"; attachments: ChatAttachment[] }
   | { type: "step"; step: ChatStep }
   // Cumulative: each one replaces the previous list.
   | { type: "sources"; sources: ChatSource[] }

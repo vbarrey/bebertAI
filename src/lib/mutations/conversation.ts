@@ -8,6 +8,7 @@ import { getConversationModels } from "@/lib/ai/chat/engine";
 import { generateTitle, provisionalTitle } from "@/lib/ai/chat/title";
 import { requireUser } from "@/lib/session";
 import { isChatModel } from "@/lib/queries/chat-models";
+import { deleteWithAttachmentFiles } from "@/lib/attachments/attachments";
 
 const MAX_TITLE_LENGTH = 100;
 
@@ -97,7 +98,9 @@ export async function removeLastExchange(conversationId: string): Promise<string
 
     if (answer?.role !== "ASSISTANT" || question?.role !== "USER") return null;
 
-    await prisma.message.deleteMany({ where: { id: { in: [answer.id, question.id] } } });
+    // The question goes with its files: it is asked again without them.
+    await deleteWithAttachmentFiles({ messageId: question.id }, () =>
+        prisma.message.deleteMany({ where: { id: { in: [answer.id, question.id] } } }));
     return question.content;
 }
 
@@ -168,9 +171,10 @@ export async function updateConversationModel(conversationId: string, modelId: s
     }
 }
 
-/** Deletes the conversation and its messages (cascade). */
+/** Deletes the conversation, its messages and their files (cascade). */
 export async function deleteConversation(conversationId: string) {
     const user = await requireUser();
-    await prisma.conversation.deleteMany({ where: { id: conversationId, userId: user.id } });
+    await deleteWithAttachmentFiles({ userId: user.id, message: { conversationId } }, () =>
+        prisma.conversation.deleteMany({ where: { id: conversationId, userId: user.id } }));
     revalidateConversations();
 }

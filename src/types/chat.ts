@@ -2,6 +2,21 @@ import { MessageRole, MessageStatus } from "@prisma/client";
 import type { ChatStep } from "@/lib/ai/chat/steps";
 import type { ChatSource } from "@/lib/ai/types";
 
+// A file joined to a question, as the server stores it (docs/chat-attachments.md).
+export type ChatAttachment = {
+    id: string;
+    kind: "image" | "document";
+    mime: string;
+    name: string;
+    size: number;
+    width: number | null;
+    height: number | null;
+    pages: number | null;
+    destination: "conversation" | "project" | "library";
+    documentId: string | null;
+    url: string;
+};
+
 export type ChatMessage = {
     id: string;
     role: MessageRole;
@@ -12,6 +27,8 @@ export type ChatMessage = {
     step?: ChatStep;
     // Documents the answer was generated from.
     sources?: ChatSource[];
+    // Files joined to a user message.
+    attachments?: ChatAttachment[];
     // Why the answer failed, told by the stream; never saved.
     error?: string;
 };

@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { cache } from "react";
 import type { ChatSource } from "@/lib/ai/types";
+import { toChatAttachment } from "@/lib/attachments/attachments";
 
 /** Null when unknown or another user's. */
 export const getConversationWithMessages = cache(
@@ -25,6 +26,7 @@ export const getConversationWithMessages = cache(
             content: true,
             sources: true,
             createdAt: true,
+            attachments: { orderBy: { createdAt: "asc" } },
           },
         },
       },
@@ -36,6 +38,7 @@ export const getConversationWithMessages = cache(
         ...message,
         // Only ever written by the chat stream, with the ChatSource[] shape.
         sources: (message.sources ?? undefined) as ChatSource[] | undefined,
+        attachments: message.attachments.map(toChatAttachment),
       })),
     };
   }

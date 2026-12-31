@@ -70,8 +70,8 @@ describe("agent tools stay in the conversation scope", () => {
     await database.drop();
   });
 
-  it("offers three read-only tools with JSON schemas", () => {
-    assert.deepEqual(tools.AGENT_TOOLS.map((tool) => tool.name), ["rechercher", "lister_documents", "lire_document"]);
+  it("offers four read-only tools with JSON schemas", () => {
+    assert.deepEqual(tools.AGENT_TOOLS.map((tool) => tool.name), ["rechercher", "lister_documents", "lire_document", "voir_fichier"]);
     for (const tool of tools.AGENT_TOOLS) assert.equal(tool.inputSchema.type, "object");
   });
 

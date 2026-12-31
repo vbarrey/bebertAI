@@ -4,7 +4,7 @@ import { describe, it } from "node:test";
 import { ToolsUnsupportedError, type ToolCall, type ToolCallingClient, type ToolChatEvent, type ToolChatRequest } from "@/lib/ai/tools";
 import type { PipelineParameters } from "@/lib/pipeline/parameters";
 import { buildRagContext, type Excerpt } from "@/lib/rag/context";
-import { EMPTY_ANSWER_MAX_TOKENS, MAX_CALLS_PER_ROUND, MAX_RESULT_CHARS, runAgentLoop, withClassicFallback, type AgentEvent } from "./loop";
+import { EMPTY_ANSWER_MAX_TOKENS, FILE_RESULT_CHARS, MAX_CALLS_PER_ROUND, MAX_RESULT_CHARS, runAgentLoop, withClassicFallback, type AgentEvent } from "./loop";
 import { agentMessages, formatExcerpts, unframe } from "./prompt";
 import { SourceRegistry, type AgentContext } from "./tools";
 
@@ -60,7 +60,7 @@ describe("agent loop", () => {
 
     assert.equal(client.requests.length, 1);
     assert.equal(client.requests[0]!.toolChoice, "auto");
-    assert.deepEqual(client.requests[0]!.tools.map((tool) => tool.name), ["rechercher", "lister_documents", "lire_document"]);
+    assert.deepEqual(client.requests[0]!.tools.map((tool) => tool.name), ["rechercher", "lister_documents", "lire_document", "voir_fichier"]);
     assert.deepEqual(events, [{ type: "content", content: "Réponse [1]." }]);
     assert.equal(executed.length, 0);
   });
@@ -152,6 +152,25 @@ describe("agent loop", () => {
     const results = (client.requests[2]!.messages.at(-1) as { results: { isError?: boolean; content: string }[] }).results;
     assert.equal(results[0]!.isError, true);
     assert.match(results[0]!.content, /Limite de lecture atteinte/);
+  });
+
+  it("voir_fichier: its step names the file once seen, an image counts in the budget", async () => {
+    const client = scriptedClient([callsTurn(call("1", "voir_fichier", { id: "att_1" })), callsTurn(call("2", "rechercher", { requete: "x" })), answer("ok")]);
+    const events: AgentEvent[] = [];
+    const image = { type: "image" as const, mimeType: "image/png" as const, data: "" };
+    for await (const event of runAgentLoop({
+      client, request: { modelName: "model", messages: [{ role: "user", content: "question" }] }, context, sources: new SourceRegistry(), maxToolRounds: 4,
+      execute: async (toolCall) => toolCall.name === "voir_fichier"
+        ? { callId: toolCall.id, content: "x".repeat(MAX_RESULT_CHARS - FILE_RESULT_CHARS), files: [image], label: "A regardé photo.png" }
+        : { callId: toolCall.id, content: "extrait" },
+    })) events.push(event);
+
+    assert.deepEqual(events.filter((event) => event.type === "step"), [{ type: "step", step: { key: "VIEWING", label: "A regardé photo.png" } }]);
+    // The file goes back to the model, the label does not.
+    const results = (client.requests[1]!.messages.at(-1) as { results: Record<string, unknown>[] }).results;
+    assert.deepEqual([results[0]!.files, results[0]!.label], [[image], undefined]);
+    // The image spent the rest of the budget: the search is refused.
+    assert.match((client.requests[2]!.messages.at(-1) as { results: { content: string }[] }).results[0]!.content, /Limite de lecture atteinte/);
   });
 
   it("a long query is shortened in the step label", async () => {

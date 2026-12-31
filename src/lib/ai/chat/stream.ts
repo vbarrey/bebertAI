@@ -5,6 +5,8 @@ import { getConversationMessages } from "../../queries/message";
 import { generateAssistantResponse } from "./engine";
 import { ChatSource, ChatStreamEvent } from "../types";
 import { userErrorMessage } from "./error-message";
+import { saveAttachments, type Destination } from "../../attachments/attachments";
+import type { PreparedAttachment } from "../../attachments/prepare";
 
 type StreamConversationInput = {
     conversationId: string;
@@ -13,6 +15,10 @@ type StreamConversationInput = {
     message: string;
     // Shown the detail of a setup error; a user is told to warn the admin.
     admin: boolean;
+    // Checked by the route (formats, limits, model capabilities, project).
+    files?: PreparedAttachment[];
+    destination?: Destination;
+    projectId?: string | null;
 };
 
 /**
@@ -20,16 +26,22 @@ type StreamConversationInput = {
  * @param input 
  * @returns AsyncGenerator<ChatStreamEvent>
  */
-export async function* streamConversation({ conversationId, userId, message, admin }: StreamConversationInput): AsyncGenerator<ChatStreamEvent> {
+export async function* streamConversation({ conversationId, userId, message, admin, files = [], destination = "conversation", projectId = null }: StreamConversationInput): AsyncGenerator<ChatStreamEvent> {
     // Create USER message
-    await createMessage({
+    const userMessage = await createMessage({
         conversationId: conversationId, 
         role: MessageRole.USER, 
         content: message, 
         status: MessageStatus.COMPLETED
     });
 
-    await setProvisionalTitle(conversationId, message);
+    if (files.length > 0) {
+        yield { type: "attachments", attachments: await saveAttachments({ messageId: userMessage.id, userId, files, destination, projectId }) };
+    }
+
+    // Files sent without text: their names title the conversation and are searched.
+    const question = message.trim() || files.map((file) => file.name).join(", ");
+    await setProvisionalTitle(conversationId, question);
 
     // Read before the empty ASSISTANT message exists so it never ends up in the prompt.
     const history = await getConversationMessages(conversationId);
@@ -50,7 +62,7 @@ export async function* streamConversation({ conversationId, userId, message, adm
 
     try {
         // Stream assistant response
-        for await (const event of generateAssistantResponse({ conversationId, userId, message, history })) {
+        for await (const event of generateAssistantResponse({ conversationId, userId, message: question, history })) {
             // Yield the event to the caller; the answer and its sources are saved, steps are transient.
             yield event;
 

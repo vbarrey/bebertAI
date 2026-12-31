@@ -19,6 +19,8 @@ const TABLES = [
   "GoogleDriveConnection", "IndexingJob", "BundleJob",
 ];
 const DEFERRED = { table: "AIProvider", column: "defaultModelId" };
+// Created after the last SQLite version: nothing to copy.
+const POSTGRES_ONLY = ["MessageAttachment"];
 
 // Values per INSERT: PostgreSQL takes 65,535 parameters at most.
 const PARAMETERS_PER_INSERT = 30_000;
@@ -90,7 +92,7 @@ export async function migrateSqliteToPostgres(sqlitePath: string, databaseUrl: s
     for (const { table, name, type } of columnRows) columns.set(table, [...(columns.get(table) ?? []), { name, type }]);
 
     if (columns.size === 0) throw new Error("Base PostgreSQL non migrée : lancez d'abord npx prisma migrate deploy.");
-    const unknown = [...columns.keys()].filter((table) => !TABLES.includes(table));
+    const unknown = [...columns.keys()].filter((table) => !TABLES.includes(table) && !POSTGRES_ONLY.includes(table));
     const missing = TABLES.filter((table) => !columns.has(table));
     if (unknown.length > 0 || missing.length > 0) {
       throw new Error(`Schéma PostgreSQL inattendu : tables ${[...unknown, ...missing].join(", ")}.`);

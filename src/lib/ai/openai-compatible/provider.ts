@@ -2,6 +2,7 @@ import { AIModelInfo, ChatChunk, ChatRequestInput, Embedding, EmbedRequest, Mess
 import { AIProviderClient } from "../provider";
 import { DescribeImageRequest, ImageDescription, VisionClient } from "../tools";
 import { ProviderError } from "../errors";
+import { pdfFilesAsText } from "@/lib/rag/context";
 
 const RATE_LIMIT_RETRIES = 6;
 
@@ -66,7 +67,7 @@ export class OpenAICompatibleProvider implements AIProviderClient, VisionClient 
   }
 
   async *chat(input: ChatRequestInput): AsyncGenerator<ChatChunk> {
-    const res = await this.send("/chat/completions", { ...completionBody(input, input.messages), stream: true }, input.signal);
+    const res = await this.send("/chat/completions", { ...completionBody(input, input.messages.map(toOpenAIMessage)), stream: true }, input.signal);
     for await (const chunk of serverSentEvents<CompletionChunk>(res)) {
       const content = chunk.choices?.[0]?.delta?.content;
       if (content) yield { role: "assistant", content };
@@ -128,6 +129,13 @@ export class OpenAICompatibleProvider implements AIProviderClient, VisionClient 
       return res;
     }
   }
+}
+
+/** Images as base64 image_url parts, PDF as text after the content. */
+export function toOpenAIMessage({ role, content, files }: Message) {
+  if (!files?.length) return { role, content };
+  const images = files.flatMap((file) => (file.type === "image" ? [{ type: "image_url", image_url: { url: `data:${file.mimeType};base64,${file.data}` } }] : []));
+  return { role, content: [...images, { type: "text", text: content + pdfFilesAsText(files) }] };
 }
 
 function completionBody(input: Omit<ChatRequestInput, "messages">, messages: Message[] | object[]) {

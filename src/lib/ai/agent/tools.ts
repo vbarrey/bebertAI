@@ -9,6 +9,7 @@ import { joinChunks, type Excerpt } from "@/lib/rag/context";
 import { documentFilter, documentScopeWhere, getConversationScope } from "@/lib/rag/retrieval/document-scope";
 import { searchDocuments, type PipelineModel } from "@/lib/rag/retrieval/search";
 import { formatDocumentList, formatExcerpts } from "./prompt";
+import { viewAttachment } from "@/lib/attachments/attachments";
 
 // About 6 000 tokens of French text: what lire_document returns at most.
 export const TOOL_RESULT_MAX_CHARS = 24_000;
@@ -24,6 +25,8 @@ export type AgentContext = {
   parameters: PipelineParameters;
   // The conversation's small model; the pipeline's when unset.
   translationModel?: PipelineModel;
+  // What the conversation's model reads (VISION, DOCUMENTS), for voir_fichier.
+  accepts?: { images: boolean; documents: boolean };
 };
 
 export type SearchDocuments = typeof searchDocuments;
@@ -91,6 +94,9 @@ const inputs = {
     page: z.number().int().min(1).optional().describe("Lire à partir de cette page."),
     autourExtrait: z.number().int().min(1).optional().describe("Lire autour de cet extrait déjà donné (son numéro)."),
   }),
+  voir_fichier: z.object({
+    id: z.string().min(1).describe("Identifiant du fichier joint, donné par sa trace [Fichier joint : …, id …]."),
+  }),
 };
 
 type ToolName = keyof typeof inputs;
@@ -99,6 +105,7 @@ const descriptions: Record<ToolName, string> = {
   rechercher: "Recherche des extraits pertinents dans les documents de l'utilisateur. Renvoie des extraits numérotés à citer.",
   lister_documents: "Liste les documents de l'utilisateur (identifiant, nom, format, date d'import, projets), filtrés et triés.",
   lire_document: "Lit la suite d'un document, à partir d'une page ou autour d'un extrait déjà donné. Renvoie des extraits numérotés à citer.",
+  voir_fichier: "Montre à nouveau un fichier joint plus tôt dans cette conversation (image, PDF, DOCX, TXT).",
 };
 
 function jsonSchema(schema: z.ZodType): Record<string, unknown> {
@@ -252,13 +259,14 @@ async function lireDocument(input: z.infer<typeof inputs.lire_document>, context
   return { content: formatExcerpts(sources.add([excerpt])) + (truncated ? `\n\nLa suite du document n'est pas affichée${next}.` : "") };
 }
 
-type ToolResultBody = Omit<ToolResult, "callId">;
+// label: the step shown for the call once done (voir_fichier: the file's name).
+type ToolResultBody = Omit<ToolResult, "callId"> & { label?: string };
 
 /**
  * Runs a tool asked by the model, in the conversation scope only. Never throws: a bad input, an unknown document or a
  * failure is answered to the model as an error, so it can carry on.
  */
-export async function runTool(call: ToolCall, context: AgentContext, sources: SourceRegistry, search: SearchDocuments = searchDocuments): Promise<ToolResult> {
+export async function runTool(call: ToolCall, context: AgentContext, sources: SourceRegistry, search: SearchDocuments = searchDocuments): Promise<ToolResult & { label?: string }> {
   const body = async (): Promise<ToolResultBody> => {
     if (!Object.hasOwn(inputs, call.name)) return { content: `Outil inconnu : ${call.name}.`, isError: true };
 
@@ -273,6 +281,12 @@ export async function runTool(call: ToolCall, context: AgentContext, sources: So
         return { content: await listerDocuments(parsed.data as z.infer<typeof inputs.lister_documents>, context) };
       case "lire_document":
         return lireDocument(parsed.data as z.infer<typeof inputs.lire_document>, context, sources);
+      case "voir_fichier":
+        return viewAttachment((parsed.data as z.infer<typeof inputs.voir_fichier>).id, {
+          conversationId: context.conversationId,
+          userId: context.userId,
+          accepts: context.accepts ?? { images: false, documents: false },
+        }, TOOL_RESULT_MAX_CHARS);
     }
   };
 

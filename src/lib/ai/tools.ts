@@ -1,5 +1,5 @@
 // Tool calling shared by the providers (lot G) and the agent loop (lot H). Keep it free of server imports.
-import type { ChatRequestInput } from "./types";
+import type { ChatRequestInput, MessageFile } from "./types";
 import type { AIProviderClient } from "./provider";
 
 /** A tool offered to the model; `inputSchema` is a JSON Schema object (type "object"). */
@@ -9,10 +9,11 @@ export type ToolDefinition = { name: string; description: string; inputSchema: R
 export type ToolCall = { id: string; name: string; input: Record<string, unknown> };
 
 /** What the app answers to a call; `isError` tells the model the call failed (bad input, unknown document). */
-export type ToolResult = { callId: string; content: string; isError?: boolean };
+/** `files`: what voir_fichier shows the model besides the text. */
+export type ToolResult = { callId: string; content: string; isError?: boolean; files?: MessageFile[] };
 
 export type ToolMessage =
-  | { role: "system" | "user"; content: string }
+  | { role: "system" | "user"; content: string; files?: MessageFile[] }
   | {
       role: "assistant";
       content: string;

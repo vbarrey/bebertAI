@@ -61,8 +61,8 @@ describe("chat models: what the chat offers every user", () => {
     assert.deepEqual(options, [{
       id: ids.anthropic, name: "Anthropic", type: "ANTHROPIC",
       models: [
-        { id: ids.zeta, name: "zeta", displayName: null, description: null, favorite: true },
-        { id: ids.alpha, name: "alpha", displayName: null, description: null, favorite: false },
+        { id: ids.zeta, name: "zeta", displayName: null, description: null, favorite: true, acceptsImages: false, acceptsDocuments: false },
+        { id: ids.alpha, name: "alpha", displayName: null, description: null, favorite: false, acceptsImages: false, acceptsDocuments: false },
       ],
     }]);
     const serialized = JSON.stringify(options);

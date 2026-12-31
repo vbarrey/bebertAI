@@ -41,6 +41,7 @@ export const capabilityLabels: Record<Capability, string> = {
   RERANKING: "Reranking",
   TOOLS: "Appel d'outils",
   VISION: "Vision",
+  DOCUMENTS: "Documents",
 };
 
 type Props = {
