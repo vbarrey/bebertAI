@@ -27,17 +27,21 @@ x-vllm: &vllm
     start_period: 60s
 
 services:
-  # Transcription of the scans: GLM-OCR (0.9B, BF16), prompt "Text Recognition:".
+  # Transcription of the scans: GLM-OCR (0.9B, BF16), prompt "Text Recognition:". Images up to 1568 x 1568 pixels
+  # (what the app sends), no video: what vLLM reserves for its activations at startup.
   vllm-ocr:
     <<: *vllm
     container_name: bebert-vllm-ocr
     ports: ["8001:8000"]
     command: >
       zai-org/GLM-OCR
-      --gpu-memory-utilization ${VLLM_OCR_GPU:-0.25}
-      --max-model-len 8192
+      --gpu-memory-utilization 0.30
+      --kv-cache-memory ${VLLM_OCR_KV:-768M}
+      --max-model-len 6144
+      --kv-cache-dtype fp8
       --max-num-seqs 16
       --limit-mm-per-prompt '{"image":1,"video":0}'
+      --mm-processor-kwargs '{"size":{"shortest_edge":12544,"longest_edge":2458624}}'
 
   # Description and verdict (JSON) from the transcription: Qwen3 4B in AWQ (4 bits), without thinking.
   vllm-description:
@@ -48,8 +52,10 @@ services:
       vllm-ocr: { condition: service_healthy }
     command: >
       Qwen/Qwen3-4B-AWQ
-      --gpu-memory-utilization ${VLLM_DESCRIPTION_GPU:-0.28}
-      --max-model-len 6144
+      --gpu-memory-utilization 0.30
+      --kv-cache-memory ${VLLM_DESCRIPTION_KV:-768M}
+      --max-model-len 4096
+      --kv-cache-dtype fp8
       --max-num-seqs 16
       --default-chat-template-kwargs '{"enable_thinking":false}'
 
