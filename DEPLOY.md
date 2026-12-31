@@ -57,6 +57,10 @@ d'embedding. Un bandeau le rappelle aux administrateurs tant que ce n'est pas fa
 configurer. Changer d'embedding passe les documents de tous les utilisateurs en « à réindexer » : la réindexation se
 lance depuis Administration > Indexation.
 
+Le fournisseur « Compatible OpenAI (vLLM, etc.) » sert à l'indexation sur une machine avec GPU (README, « Modèles
+locaux avec vLLM »), pas au VPS, qui n'a pas de GPU. Son URL est choisie par l'administrateur : le serveur l'appelle
+telle quelle.
+
 ### Google Drive (facultatif)
 
 `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` et `GOOGLE_REDIRECT_URI=https://<DOMAIN>/api/google-drive/callback`, la même
