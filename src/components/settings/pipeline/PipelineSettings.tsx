@@ -176,6 +176,7 @@ export function PipelineSettings({
               initialValues={parameters.extraction}
               ocrLanguages={ocrLanguages}
               visionProviders={visionProviders}
+              descriptionProviders={generationProviders}
               onSave={(values) => updateStep("extraction", values)}
             />
           </section>

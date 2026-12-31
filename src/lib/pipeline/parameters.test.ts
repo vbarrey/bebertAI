@@ -20,7 +20,7 @@ describe("PipelineParametersSchema extraction", () => {
             ocrEnabled: true,
             ocrMinCharsPerPage: 50,
             ocrLanguages: ["fra", "eng"],
-            vision: { providerId: "", modelName: "" },
+            vision: { mode: "vision" as const, description: { providerId: "", modelName: "" }, providerId: "", modelName: "" },
         });
     });
 
@@ -32,7 +32,7 @@ describe("PipelineParametersSchema extraction", () => {
     });
 
     it("accepts any well-formed Tesseract language code", () => {
-        const extraction = { ocrEnabled: true, ocrMinCharsPerPage: 50, ocrLanguages: ["deu", "rus", "deu_latf"], vision: { providerId: "", modelName: "" } };
+        const extraction = { ocrEnabled: true, ocrMinCharsPerPage: 50, ocrLanguages: ["deu", "rus", "deu_latf"], vision: { mode: "vision" as const, description: { providerId: "", modelName: "" }, providerId: "", modelName: "" } };
 
         assert.deepEqual(
             PipelineParametersSchema.parse({ ...defaultPipelineParameters, extraction }).extraction,

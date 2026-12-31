@@ -27,6 +27,12 @@ export interface ChatRequestInput {
   think?: boolean;
   // JSON schema the answer must follow.
   format?: Record<string, unknown>;
+  // Ollama's context window (num_ctx): a local model with its default one may fill the GPU on its own.
+  contextLength?: number;
+  // Ollama only: above 1, tokens the answer already holds are less likely (repeat_penalty).
+  repeatPenalty?: number;
+  // Ollama only: how long the model stays loaded after the request (keep_alive, "10m").
+  keepAlive?: string;
 }
 
 export interface ChatChunk {
@@ -67,6 +73,10 @@ export type EmbedRequest = {
   input: string[];
   // Tokens reserved per request; the model default when unset.
   contextLength?: number;
+  // Ollama only: above 1, tokens the answer already holds are less likely (repeat_penalty).
+  repeatPenalty?: number;
+  // Ollama only: how long the model stays loaded after the request (keep_alive, "10m").
+  keepAlive?: string;
   // Runs the model on the CPU, leaving the VRAM to the chat model.
   cpuOnly?: boolean;
   // Models embedding a query and a document differently (Voyage); ignored by Ollama.

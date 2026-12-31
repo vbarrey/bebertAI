@@ -14,7 +14,7 @@ import { readVisionAnswer, retryWhileBusy, TRUNCATED_WARNING } from "../vision";
 import { defaultPipelineParameters } from "@/lib/pipeline/default";
 
 const NO_VISION = defaultPipelineParameters.extraction;
-const VISION = { ...NO_VISION, vision: { providerId: "anthropic", modelName: "claude-haiku-5-5" } };
+const VISION = { ...NO_VISION, vision: { mode: "vision" as const, description: { providerId: "", modelName: "" }, providerId: "anthropic", modelName: "claude-haiku-5-5" } };
 
 /*
  * Files are built in memory: only the bytes the readers look at are meaningful (CRCs are left at 0).
@@ -155,7 +155,7 @@ describe("image extractors", () => {
         const filePath = path.join(await directory, name);
         await writeFile(filePath, content);
 
-        return [filePath, { id: name, displayName: name, language: null } as Document];
+        return [filePath, { id: name, displayName: name, language: null, sourcePath: "2606 Production" } as Document];
     }
 
     it("indexes a PNG as one chunk without page or bounds", async () => {
@@ -180,15 +180,16 @@ describe("image extractors", () => {
 
     it("adds what the vision model read after the name and the metadata, from the file's bytes", async () => {
         const content = png([["tEXt", latin1("Title\0Bataillon")]]);
-        const calls: [unknown, Buffer][] = [];
-        const extractor = new PngExtractor(VISION, async (vision, image) => {
-            calls.push([vision, image]);
+        const calls: [unknown, Buffer, unknown][] = [];
+        const extractor = new PngExtractor(VISION, async (vision, image, context) => {
+            calls.push([vision, image, context]);
             return { text: "Description : Ordre de marche d'un bataillon, 1944.\nTranscription : Marschbefehl", truncated: false, empty: false };
         });
 
         const { blocks } = await extractor.extract(...await file("RH_8_2606_0460.png", content));
 
-        assert.deepEqual(calls, [[VISION.vision, content]]);
+        // The "ocr" mode describes it from its name, folder and metadata.
+        assert.deepEqual(calls, [[VISION.vision, content, { name: "RH_8_2606_0460.png", folder: "2606 Production", metadata: [["Titre", "Bataillon"]] }]]);
         assert.deepEqual(blocks, [{
             text: "Image : RH 8 2606 0460\nFichier : RH_8_2606_0460.png\nTitre : Bataillon\n\n" +
                 "Description : Ordre de marche d'un bataillon, 1944.\nTranscription : Marschbefehl",
@@ -201,6 +202,9 @@ describe("image extractors", () => {
         assert.equal((await new JpgExtractor(VISION, blank).extract(...await file("RH_8_2637_0309.jpg", jpg([])))).empty, true);
         assert.equal((await new PngExtractor(VISION, blank).extract(...await file("titled.png", png([["tEXt", latin1("Title\0Bataillon")]])))).empty, false);
         assert.equal((await new JpgExtractor(NO_VISION).extract(...await file("unread.jpg", jpg([])))).empty, undefined);
+        // A camera's ImageDescription full of spaces is no human-written metadata.
+        const camera = jpg([[0xffe1, exif([[0x010e, ASCII, latin1("                               \0")]])]]);
+        assert.equal((await new JpgExtractor(VISION, blank).extract(...await file("camera.jpg", camera))).empty, true);
     });
 
     it("indexes a transcription cut by the model's limit with a warning", async () => {
@@ -240,6 +244,10 @@ describe("readVisionAnswer", () => {
 
     it("indexes an answer that is not the JSON asked for as it is", () => {
         assert.deepEqual(readVisionAnswer("Description : Plan.\n"), { text: "Description : Plan.", empty: false });
+    });
+
+    it("tells an empty page the model said nothing of", () => {
+        assert.deepEqual(readVisionAnswer(JSON.stringify({ contenu: "vide", description: "", transcription: "" })), { text: "", empty: true });
     });
 });
 

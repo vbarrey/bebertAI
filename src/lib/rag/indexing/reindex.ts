@@ -1,11 +1,13 @@
 import { isPermanentDriveError } from "@/lib/google-drive/client";
+import { sameChunking } from "@/lib/pipeline/parameters";
 
 /**
  * The document's chunks were made with the pipeline's extraction and chunking: only their embedding is redone. A
- * change of embedding model (or of BM25) costs the embedding alone, without the file nor the OCR.
+ * change of embedding model (or of BM25) costs the embedding alone, without the file nor the OCR, nor the reading of
+ * an image by another reading (sameChunking).
  */
 export function reusesChunks(document: { chunkedWith: string | null }, chunkCount: number, signature: string): boolean {
-    return chunkCount > 0 && document.chunkedWith === signature;
+    return chunkCount > 0 && sameChunking(document.chunkedWith, signature);
 }
 
 /**

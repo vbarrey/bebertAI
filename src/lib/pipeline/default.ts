@@ -16,7 +16,7 @@ export const defaultPipelineParameters: PipelineParameters = {
         ocrEnabled: false,
         ocrMinCharsPerPage: 50,
         ocrLanguages: ["fra", "eng"],
-        vision: { providerId: "", modelName: "" },
+        vision: { mode: "vision", providerId: "", modelName: "", description: { providerId: "", modelName: "" } },
     },
     chunking: {
         chunkSize: 300,

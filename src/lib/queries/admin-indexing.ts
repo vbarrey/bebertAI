@@ -5,7 +5,7 @@
 import { IndexingStatus, JobStatus, type Prisma } from "@prisma/client";
 
 import { prisma, SERIALIZABLE } from "@/lib/prisma";
-import { chunkingSignature, IMAGE_FORMATS, type PipelineParameters, type VisionModel } from "@/lib/pipeline/parameters";
+import { anyReading, chunkingSignature, IMAGE_FORMATS, type PipelineParameters, type VisionModel } from "@/lib/pipeline/parameters";
 
 export type AdminIndexingJob = {
   id: string;
@@ -18,8 +18,9 @@ export type AdminIndexingJob = {
   user: { id: string; name: string; email: string };
 };
 
-// stale: the documents staleDocumentsWhere selects, the "Réindexer" button's; empty: the pages without content.
-export type IndexingOverview = { counts: Record<IndexingStatus, number>; stale: number; empty: number; jobs: AdminIndexingJob[] };
+// stale: the documents staleDocumentsWhere selects, the "Réindexer" button's; empty: the pages without content;
+// unreadImages: the images unreadImagesWhere selects, the "Relire toutes les images" button's.
+export type IndexingOverview = { counts: Record<IndexingStatus, number>; stale: number; empty: number; unreadImages: number; jobs: AdminIndexingJob[] };
 
 // The signature of the chunks the pipeline makes now for the documents `where` selects (every document without it).
 export type CurrentChunking = { signature: string; where?: Prisma.DocumentWhereInput };
@@ -27,8 +28,8 @@ export type CurrentChunking = { signature: string; where?: Prisma.DocumentWhereI
 const IMAGES: Prisma.DocumentWhereInput = { format: { in: [...IMAGE_FORMATS] } };
 
 /**
- * The chunking the pipeline does now. The images also depend on the vision model (getVisionModel): changing it only
- * makes them outdated, still searchable until their reindexing.
+ * The chunking the pipeline does now. The images also depend on their reading (getVisionModel): setting one makes the
+ * images never read outdated, still searchable until their reindexing; changing it does not (sameChunking).
  */
 export function currentChunking(parameters: Pick<PipelineParameters, "extraction" | "chunking">, vision?: VisionModel): CurrentChunking[] {
   return [
@@ -37,7 +38,7 @@ export function currentChunking(parameters: Pick<PipelineParameters, "extraction
   ];
 }
 
-/** The images whose chunks the current vision model did not make: read again by the next reindexing. */
+/** The images no reading made the chunks of while the pipeline reads them: read by the next reindexing. */
 export function staleImagesWhere(current: CurrentChunking[]): Prisma.DocumentWhereInput {
   return { AND: [IMAGES, staleDocumentsWhere(current)] };
 }
@@ -51,10 +52,34 @@ export function staleDocumentsWhere(current: CurrentChunking[]): Prisma.Document
   return {
     OR: [
       { indexingStatus: IndexingStatus.NEEDREINDEX },
-      ...current.map(({ signature, where = {} }) => ({
-        AND: [where, { indexingStatus: IndexingStatus.PROCESSED, OR: [{ chunkedWith: null }, { chunkedWith: { not: signature } }] }],
-      })),
+      ...current.map(({ signature, where = {} }) => {
+        // Same as sameChunking: an image read by another reading is not stale.
+        const reading = anyReading(signature);
+        return {
+          AND: [where, {
+            indexingStatus: IndexingStatus.PROCESSED,
+            OR: [
+              { chunkedWith: null },
+              { chunkedWith: { not: signature }, ...(reading ? { NOT: { chunkedWith: reading } } : {}) },
+            ],
+          }],
+        };
+      }),
     ],
+  };
+}
+
+/**
+ * The indexed images not read by the current reading ("Relire toutes les images"): read by another one, or never.
+ * None when the pipeline reads no image.
+ */
+export function unreadImagesWhere(parameters: Pick<PipelineParameters, "extraction" | "chunking">, vision?: VisionModel): Prisma.DocumentWhereInput {
+  if (!vision) return { id: { in: [] } };
+  return {
+    AND: [IMAGES, {
+      indexingStatus: { in: [IndexingStatus.PROCESSED, IndexingStatus.NEEDREINDEX] },
+      OR: [{ chunkedWith: null }, { chunkedWith: { not: chunkingSignature(parameters, IMAGE_FORMATS[0], vision) } }],
+    }],
   };
 }
 export const FAILED_DOCUMENTS_WHERE: Prisma.DocumentWhereInput = {
@@ -69,11 +94,12 @@ export function countIndexedDocuments(): Promise<number> {
 }
 
 /** The number of documents in each indexing status, and the latest indexing jobs with their document and owner. */
-export async function getIndexingOverview(current: CurrentChunking[]): Promise<IndexingOverview> {
-  const [groups, stale, empty, jobs] = await Promise.all([
+export async function getIndexingOverview(current: CurrentChunking[], unreadImages: Prisma.DocumentWhereInput): Promise<IndexingOverview> {
+  const [groups, stale, empty, unread, jobs] = await Promise.all([
     prisma.document.groupBy({ by: ["indexingStatus"], _count: { _all: true } }),
     prisma.document.count({ where: staleDocumentsWhere(current) }),
     prisma.document.count({ where: { emptyContent: true } }),
+    prisma.document.count({ where: unreadImages }),
     prisma.indexingJob.findMany({
       orderBy: { createdAt: "desc" },
       take: JOB_LIMIT,
@@ -101,6 +127,7 @@ export async function getIndexingOverview(current: CurrentChunking[]): Promise<I
     counts,
     stale,
     empty,
+    unreadImages: unread,
     jobs: jobs.map(({ document: { user, ...document }, ...job }) => ({ ...job, document, user })),
   };
 }

@@ -83,8 +83,10 @@ export class PngExtractor implements DocumentExtractor {
   ): Promise<ExtractedDocument> {
     const buffer = await readFile(filePath);
     const { vision } = this.parameters;
-    const read = vision.modelName ? await this.describe(vision, buffer) : undefined;
-    const metadata = readPngMetadata(buffer);
+    const metadata = readPngMetadata(buffer).filter(([, value]) => value.replace(/\0/g, "").trim());
+    const read = vision.modelName
+      ? await this.describe(vision, buffer, { name: document.displayName, folder: document.sourcePath, metadata })
+      : undefined;
 
     return {
       blocks: buildImageBlocks(document.displayName, metadata, read?.text),

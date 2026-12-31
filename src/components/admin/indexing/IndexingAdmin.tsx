@@ -6,7 +6,7 @@ import type { IndexingStatus, JobStatus } from "@prisma/client";
 import { RefreshCw, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 
-import { reindexStaleDocuments, retryDocumentsIndexing, retryFailedDocuments } from "@/lib/mutations/admin-indexing";
+import { reindexStaleDocuments, rereadImages, retryDocumentsIndexing, retryFailedDocuments } from "@/lib/mutations/admin-indexing";
 import type { IndexingOverview } from "@/lib/queries/admin-indexing";
 import {
   AlertDialog,
@@ -56,7 +56,11 @@ function DateTime({ value }: { value: Date | null }) {
   );
 }
 
-export function IndexingAdmin({ overview: { counts, stale, empty, jobs } }: { overview: IndexingOverview }) {
+export function IndexingAdmin({ overview: { counts, stale, empty, unreadImages, jobs }, readingEstimate }: {
+  overview: IndexingOverview;
+  // How long and how much reading the unread images takes.
+  readingEstimate: string;
+}) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
 
@@ -130,6 +134,27 @@ export function IndexingAdmin({ overview: { counts, stale, empty, jobs } }: { ov
             <Button variant="outline" disabled={pending || failed === 0} onClick={() => run(retryFailedDocuments)}>
               Relancer les échecs ({failed})
             </Button>
+
+            <AlertDialog>
+              <AlertDialogTrigger asChild>
+                <Button variant="outline" disabled={pending || unreadImages === 0}>
+                  Relire toutes les images avec la méthode actuelle ({unreadImages})
+                </Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>Relire {unreadImages} image(s) ?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    {unreadImages} image(s) lue(s) par une autre méthode ou jamais lue(s) seront relues avec la lecture
+                    du pipeline (Administration &gt; Pipeline) : {readingEstimate}. Elles restent cherchables d&apos;ici là.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Annuler</AlertDialogCancel>
+                  <AlertDialogAction onClick={() => run(rereadImages)}>Relire</AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
           </div>
         </section>
 

@@ -17,7 +17,7 @@ let defaults: typeof import("@/lib/pipeline/default");
 
 // The documents whose Qdrant points were deleted: Qdrant is not reachable from the tests.
 const deletedPoints: string[] = [];
-const VISION = { providerId: "anthropic-id", modelName: "claude-haiku-5-5" };
+const VISION = { mode: "vision" as const, description: { providerId: "", modelName: "" }, providerId: "anthropic-id", modelName: "claude-haiku-5-5" };
 
 describe("empty pages", () => {
     let parameters: import("@/lib/pipeline/parameters").PipelineParameters;

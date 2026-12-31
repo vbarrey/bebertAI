@@ -31,10 +31,13 @@ export async function toOlllamaChatRequest(appChatRequest: ChatRequestInput): Pr
         messages: appChatRequest.messages,
         model: appChatRequest.modelName,
         think: appChatRequest.think,
+        keep_alive: appChatRequest.keepAlive,
         format: appChatRequest.format,
         options: {
             temperature: appChatRequest.temperature,
             num_predict: appChatRequest.maxTokens,
+            num_ctx: appChatRequest.contextLength,
+            repeat_penalty: appChatRequest.repeatPenalty,
         },
     };
 }

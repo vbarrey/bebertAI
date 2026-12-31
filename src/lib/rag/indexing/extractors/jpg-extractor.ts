@@ -99,8 +99,11 @@ export class JpgExtractor implements DocumentExtractor {
   ): Promise<ExtractedDocument> {
     const buffer = await readFile(filePath);
     const { vision } = this.parameters;
-    const read = vision.modelName ? await this.describe(vision, buffer) : undefined;
-    const metadata = readJpgMetadata(buffer);
+    // A camera fills ImageDescription with spaces: no human wrote it.
+    const metadata = readJpgMetadata(buffer).filter(([, value]) => value.replace(/\0/g, "").trim());
+    const read = vision.modelName
+      ? await this.describe(vision, buffer, { name: document.displayName, folder: document.sourcePath, metadata })
+      : undefined;
 
     return {
       blocks: buildImageBlocks(document.displayName, metadata, read?.text),

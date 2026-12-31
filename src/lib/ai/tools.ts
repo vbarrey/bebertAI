@@ -61,7 +61,7 @@ export function supportsReranking(client: AIProviderClient): client is AIProvide
 }
 
 // format: JSON schema the answer must follow.
-export type DescribeImageRequest = { model: string; image: Buffer; mimeType: "image/jpeg" | "image/png"; prompt: string; maxTokens: number; format?: Record<string, unknown> };
+export type DescribeImageRequest = { model: string; image: Buffer; mimeType: "image/jpeg" | "image/png"; prompt: string; maxTokens: number; format?: Record<string, unknown>; temperature?: number; contextLength?: number; keepAlive?: string };
 
 /** `truncated`: the answer reached maxTokens. */
 export type ImageDescription = { text: string; truncated: boolean };

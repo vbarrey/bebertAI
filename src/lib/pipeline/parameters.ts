@@ -18,11 +18,21 @@ export const ExtractionParametersSchema = z.object({
     // A PDF page whose native text has fewer letters/digits than this is OCRed.
     ocrMinCharsPerPage: z.number().int().nonnegative().default(50),
     ocrLanguages: z.array(OcrLanguageSchema).min(1).default(["fra", "eng"]),
-    // Model describing and transcribing the PNG/JPEG images; empty: images are indexed from their name and metadata.
+    // How the PNG/JPEG images are read; no model: they are indexed from their name and metadata. "vision": the model
+    // describes and transcribes the image. "ocr": the model (an OCR one) transcribes it, then the description model
+    // describes it from the transcription.
     vision: z.object({
+        mode: z.enum(["vision", "ocr"]).default("vision"),
         providerId: z.string().default(""),
         modelName: z.string().default(""),
-    }).prefault({}),
+        description: z.object({
+            providerId: z.string().default(""),
+            modelName: z.string().default(""),
+        }).prefault({}),
+    }).prefault({}).refine(
+        ({ mode, modelName, description }) => mode !== "ocr" || !modelName || Boolean(description.modelName),
+        { message: "Le mode « OCR + description » demande un modèle de description", path: ["description"] },
+    ),
 });
 
 export type ExtractionParameters = z.infer<typeof ExtractionParametersSchema>;
@@ -126,8 +136,19 @@ export function usesVision(format: string, extraction: Pick<ExtractionParameters
 }
 
 // The vision model as the signature knows it: by its provider type, the provider id being the instance's own (an
-// image imported from a bundle read by the same model is not read, nor paid, again).
-export type VisionModel = { providerType: string; modelName: string };
+// image imported from a bundle read by the same model is not read, nor paid, again). The "ocr" mode adds its
+// description model, the OCR model being the other fields, and its version (OCR_READING_VERSION).
+export type VisionModel = {
+    providerType: string;
+    modelName: string;
+    mode?: "ocr";
+    description?: { providerType: string; modelName: string };
+    version?: number;
+};
+
+// Raised when the code of the "ocr" reading changes (prompts, transcription kept): tells the images read before apart,
+// without chunking anything again (CHUNKING_VERSION) nor counting them stale (sameChunking).
+export const OCR_READING_VERSION = 1;
 
 /**
  * The extraction and chunking a document's chunks were made with (Document.chunkedWith). Same signature as the
@@ -149,6 +170,30 @@ export function chunkingSignature(
         },
         chunking: ChunkingParametersSchema.parse(parameters.chunking),
     });
+}
+
+const READING = "\u0000reading";
+
+/**
+ * Whether chunks signed `stored` are the ones the pipeline makes now (`current`, from chunkingSignature). An image read
+ * by a vision model, or by OCR and description, counts as read whatever the reading the pipeline does now: changing
+ * it reads no image again, "Relire toutes les images" does.
+ */
+export function sameChunking(stored: string | null, current: string): boolean {
+    if (stored === null) return false;
+    if (stored === current) return true;
+    const reading = anyReading(current);
+    return reading !== undefined && stored.length > reading.startsWith.length + reading.endsWith.length
+        && stored.startsWith(reading.startsWith) && stored.endsWith(reading.endsWith);
+}
+
+/** The start and end of the signatures equal to `current` but for their reading, undefined when `current` has none. */
+export function anyReading(current: string): { startsWith: string; endsWith: string } | undefined {
+    if (!current.includes('"vision":')) return undefined;
+    const parsed = JSON.parse(current);
+    parsed.extraction.vision = READING;
+    const [startsWith, endsWith] = JSON.stringify(parsed).split(JSON.stringify(READING));
+    return { startsWith, endsWith };
 }
 
 // Without the vision model (JSON leaves undefined out): changing it only sends the images back to indexing.
