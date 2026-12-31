@@ -300,7 +300,10 @@ Niveau 1 : les poids passent en RAM et le cache KV est libéré ; mesuré sur GL
 contexte CUDA (environ 1 Go) reste. Le niveau 2 libérerait aussi la RAM, mais `/wake_up` ne recharge pas les poids.
 Une requête envoyée à une instance endormie reste sans réponse ou arrête son moteur : jusqu'à « Reprendre », qui les
 réveille avant de relancer la file, les modèles vLLM ne servent pas non plus le chat. Un serveur qui ne sait pas dormir
-est signalé, sans faire échouer la pause.
+est signalé, sans faire échouer la pause. Pendant une pause complète, l'application refuse elle-même les appels aux
+fournisseurs locaux, et « Reprendre » attend qu'ils répondent. `VLLM_SERVER_DEV_MODE=1` ouvre aussi les routes de
+développement de vLLM (`/collective_rpc`, `/reset_*`...) : réservé à la machine de développement, jamais sur le VPS ;
+`--allowed-origins '[]'` empêche une page web ouverte dans le navigateur de les appeler.
 
 Une troisième instance, `vllm-embedding` (`Qwen/Qwen3-Embedding-4B` en FP8, 6,7 Go, `--profile embedding`), ne tient pas
 sur 12 Go avec les deux autres. Ses vecteurs ne sont pas ceux d'Ollama Q8 ni de DeepInfra : cosinus médian de 0,993,

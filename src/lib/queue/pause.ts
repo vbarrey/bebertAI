@@ -32,11 +32,28 @@ export function pauseLabel(pause: IndexingPause): string {
 
 const gpuKey = (queue: PauseQueue) => queue.toKey("gpu-released");
 
+// ioredis holds the commands while Redis is out of reach: they fail after this instead (and run when it is back).
+const REDIS_TIMEOUT_MS = 3000;
+
+function timed<T>(command: Promise<T>): Promise<T> {
+  return Promise.race([
+    command,
+    new Promise<never>((_, reject) => setTimeout(() => reject(new Error("Redis injoignable")), REDIS_TIMEOUT_MS).unref()),
+  ]);
+}
+
+const redis = (queue: PauseQueue) => timed(queue.getBackend().client);
+
+/** Whether the full pause put the local models to sleep. False when Redis is out of reach: nothing is refused. */
+export async function isGpuReleased(queue: PauseQueue): Promise<boolean> {
+  return (await redis(queue).then((client) => timed(client.get(gpuKey(queue)))).catch(() => null)) !== null;
+}
+
 export async function getIndexingPause(queue: PauseQueue): Promise<IndexingPause> {
   const [paused, counts, released] = await Promise.all([
-    queue.isPaused(),
-    queue.getJobCounts("wait", "prioritized", "delayed", "active"),
-    queue.getBackend().client.then((redis) => redis.get(gpuKey(queue))),
+    timed(queue.isPaused()),
+    timed(queue.getJobCounts("wait", "prioritized", "delayed", "active")),
+    redis(queue).then((client) => timed(client.get(gpuKey(queue)))),
   ]);
   return {
     paused,
@@ -48,7 +65,7 @@ export async function getIndexingPause(queue: PauseQueue): Promise<IndexingPause
 
 /** The soft pause: the models stay loaded. */
 export async function pauseIndexing(queue: PauseQueue) {
-  await queue.pause();
+  await timed(queue.pause());
 }
 
 /**
@@ -56,22 +73,26 @@ export async function pauseIndexing(queue: PauseQueue) {
  * (the caller calls again), or what could not free the GPU.
  */
 export async function releaseGpu(queue: PauseQueue, servers: LocalModelServer[]): Promise<{ active: number } | { failures: string[] }> {
-  await queue.pause();
+  await timed(queue.pause());
   // A job taken before the pause would call a sleeping model and fail.
-  const { active } = await queue.getJobCounts("active");
+  const { active } = await timed(queue.getJobCounts("active"));
   if (active > 0) return { active };
 
   const failures = await releaseLocalModels(servers);
-  await (await queue.getBackend().client).set(gpuKey(queue), JSON.stringify(failures));
+  await timed((await redis(queue)).set(gpuKey(queue), JSON.stringify(failures)));
   return { failures };
 }
 
-/** Wakes up the sleeping models, then resumes; stays paused while one sleeps (the messages, for the admin). */
+/**
+ * Wakes up the sleeping models, then resumes; stays paused while one sleeps, or, after a full pause, does not answer
+ * (the messages, for the admin).
+ */
 export async function resumeIndexing(queue: PauseQueue, servers: LocalModelServer[]): Promise<string[]> {
-  const failures = await wakeLocalModels(servers);
+  const released = (await timed((await redis(queue)).get(gpuKey(queue)))) !== null;
+  const failures = await wakeLocalModels(servers, released);
   if (failures.length > 0) return failures;
 
-  await queue.resume();
-  await (await queue.getBackend().client).del(gpuKey(queue));
+  await timed(queue.resume());
+  await timed((await redis(queue)).del(gpuKey(queue)));
   return [];
 }

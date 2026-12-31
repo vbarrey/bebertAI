@@ -9,6 +9,9 @@ const WAKE_UP_TIMEOUT_MS = 120_000;
 const WAKE_UP_POLL_MS = 1000;
 const CALL_TIMEOUT_MS = 30_000;
 
+// The server answered, with an error status: it is up.
+class RefusedError extends Error {}
+
 export type LocalModelServer = { name: string; kind: "ollama" | "vllm"; url: string; apiKey?: string };
 
 async function call(server: LocalModelServer, path: string, init?: { method?: string; body?: unknown }) {
@@ -21,7 +24,7 @@ async function call(server: LocalModelServer, path: string, init?: { method?: st
     body: init?.body === undefined ? undefined : JSON.stringify(init.body),
     signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
   });
-  if (!res.ok) throw new Error(`${path} : HTTP ${res.status}`);
+  if (!res.ok) throw new RefusedError(`${path} : HTTP ${res.status}`);
   return res;
 }
 
@@ -59,12 +62,21 @@ export async function releaseLocalModels(servers: LocalModelServer[]): Promise<s
 }
 
 /**
- * Wakes up the sleeping vLLM servers and waits for them to answer; the messages of those still asleep. A server out of
- * reach, or that does not sleep, is not asleep.
+ * Wakes up the sleeping vLLM servers and waits for them to answer; the messages of those still asleep. A server that
+ * does not sleep is not asleep, nor one out of reach unless `mustAnswer`: after a full pause, it is one that crashed
+ * or still reloads its model.
  */
-export async function wakeLocalModels(servers: LocalModelServer[], timeoutMs = WAKE_UP_TIMEOUT_MS): Promise<string[]> {
+export async function wakeLocalModels(servers: LocalModelServer[], mustAnswer = false, timeoutMs = WAKE_UP_TIMEOUT_MS): Promise<string[]> {
   const failures = await Promise.all(servers.filter((server) => server.kind === "vllm").map(async (server) => {
-    if (!await isSleeping(server).catch(() => false)) return null;
+    let asleep: boolean;
+    try {
+      asleep = await isSleeping(server);
+    } catch (error) {
+      if (!mustAnswer || error instanceof RefusedError) return null;
+      console.error(`Wake up check failed (${server.name}):`, error);
+      return `${server.name} ne répond pas.`;
+    }
+    if (!asleep) return null;
     try {
       await call(server, "/wake_up", { method: "POST" });
       for (const deadline = Date.now() + timeoutMs; await isSleeping(server);) {

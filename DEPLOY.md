@@ -76,6 +76,8 @@ locaux avec vLLM ».
    « Vision » sur GLM-OCR et « Génération » sur Qwen3, puis choisir le mode « OCR + description » dans le pipeline.
 4. Dans `.env` : `INDEXING_VISION_SLOTS=8` et `INDEXING_GPU_SLOTS=1`. On obtient environ 11 images/min, contre 6,7 avec
    Ollama seul ; l'embedding sur le CPU limite le débit.
+5. `VLLM_SERVER_DEV_MODE=1` (mode sommeil, pour la pause de l'indexation) ouvre aussi les routes de développement de
+   vLLM (`/collective_rpc`, `/reset_*`...) : réservé à cette machine mono-utilisateur, jamais sur le VPS.
 
 ### Google Drive (facultatif)
 

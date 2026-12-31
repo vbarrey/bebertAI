@@ -149,6 +149,24 @@ describe("indexing pause", () => {
     assert.equal(pauseLabel(await getIndexingPause(queue)), "En pause, GPU libéré");
   });
 
+  it("stays paused after a full pause while a vLLM does not answer, not for a server without sleep mode", async () => {
+    const queue = fakeQueue();
+    await releaseGpu(queue, servers);
+    const stopped = { name: "vLLM arrêté", kind: "vllm" as const, url: "http://127.0.0.1:9" };
+    const withoutSleep = { name: "LM Studio", kind: "vllm" as const, url: `${servers[1].url}-none` };
+
+    assert.deepEqual(await resumeIndexing(queue, [...servers, stopped, withoutSleep]), ["vLLM arrêté ne répond pas."]);
+    assert.equal(queue.paused, true);
+
+    assert.deepEqual(await resumeIndexing(queue, [...servers, withoutSleep]), []);
+    assert.equal(queue.paused, false);
+  });
+
+  it("fails instead of waiting while Redis is out of reach", async () => {
+    const queue = { ...fakeQueue(), pause: () => new Promise<void>(() => {}) };
+    await assert.rejects(pauseIndexing(queue), /Redis injoignable/);
+  });
+
   it("resumes after a soft pause, an unreachable vLLM being awake", async () => {
     const queue = fakeQueue();
     await pauseIndexing(queue);

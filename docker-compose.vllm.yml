@@ -13,6 +13,8 @@
 # KV cache dropped. Measured on GLM-OCR: 3.5 GiB of 4.5 freed in 3 s, the CUDA context (about 1 GB) stays. Level 2
 # would free the RAM too, but a /wake_up does not reload the weights. A request to a sleeping instance hangs or kills
 # its engine: the pause waits for the pages being read, and the resume wakes them up before the queue goes on.
+# The dev mode also opens /collective_rpc, /reset_*...: this machine only, never the VPS. --allowed-origins '[]': no
+# web page open in the browser calls them (vLLM allows every origin by default); the app calls vLLM from its server.
 
 x-vllm: &vllm
   image: vllm/vllm-openai:v0.36.0
@@ -52,6 +54,7 @@ services:
       --kv-cache-dtype fp8
       --max-num-seqs 16
       --enable-sleep-mode
+      --allowed-origins '[]'
       --limit-mm-per-prompt '{"image":1,"video":0}'
       --mm-processor-kwargs '{"size":{"shortest_edge":12544,"longest_edge":2458624}}'
 
@@ -70,6 +73,7 @@ services:
       --kv-cache-dtype fp8
       --max-num-seqs 16
       --enable-sleep-mode
+      --allowed-origins '[]'
       --default-chat-template-kwargs '{"enable_thinking":false}'
 
   # Embedding of the chunks: Qwen3-Embedding-4B quantized in FP8 at load. Not the vectors of Ollama's Q8: switching to
@@ -91,6 +95,7 @@ services:
       --max-model-len 2048
       --max-num-seqs 32
       --enable-sleep-mode
+      --allowed-origins '[]'
 
 volumes:
   hf-cache:
