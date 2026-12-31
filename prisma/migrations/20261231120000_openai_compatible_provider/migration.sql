@@ -1,0 +1,3 @@
+-- AlterEnum
+ALTER TYPE "AIProviderType" ADD VALUE 'OPENAI_COMPATIBLE';
+

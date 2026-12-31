@@ -5,7 +5,7 @@ import { createProviderClient, syncProviderModels } from "@/lib/ai/provider-fact
 import { encryptApiKey, hasClearApiKey } from "@/lib/ai/provider-access";
 
 // The instance's providers, created by an admin with their API key (Ollama local without).
-const REMOTE_PROVIDER_TYPES: AIProviderType[] = [AIProviderType.OLLAMA_LOCAL, AIProviderType.OLLAMA_CLOUD, AIProviderType.ANTHROPIC, AIProviderType.VOYAGE, AIProviderType.GOOGLE, AIProviderType.DEEPINFRA];
+const REMOTE_PROVIDER_TYPES: AIProviderType[] = [AIProviderType.OLLAMA_LOCAL, AIProviderType.OLLAMA_CLOUD, AIProviderType.ANTHROPIC, AIProviderType.VOYAGE, AIProviderType.GOOGLE, AIProviderType.DEEPINFRA, AIProviderType.OPENAI_COMPATIBLE];
 
 export class RemoteProvidersInitializer implements AIInitializer {
   name: string = "REMOTE PROVIDERS INIT";
