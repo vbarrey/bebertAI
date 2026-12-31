@@ -1,3 +1,4 @@
+import JSZip from "jszip";
 import mammoth from "mammoth";
 import sharp from "sharp";
 import { getDocumentProxy } from "unpdf";
@@ -7,6 +8,13 @@ export const MAX_ATTACHMENTS = 5;
 export const MAX_ATTACHMENT_SIZE = 10 * 1024 * 1024;
 // The files and the multipart overhead.
 export const MAX_ATTACHMENTS_REQUEST = MAX_ATTACHMENTS * MAX_ATTACHMENT_SIZE + 1024 * 1024;
+// The files of one message once prepared: base64 makes them 4/3 larger, under Anthropic's 32 MB per request.
+export const MAX_ATTACHMENTS_TOTAL = 22 * 1024 * 1024;
+// Decoded in the web process: a 10 MB PNG of one colour can hold 16 000 × 16 000 px, about 1 GB once decoded.
+// Phone photos (12 to 50 Mpx) pass.
+const MAX_IMAGE_PIXELS = 50_000_000;
+// What a DOCX may hold once unzipped (its declared sizes): mammoth unzips it in memory.
+export const MAX_DOCX_UNZIPPED = 50 * 1024 * 1024;
 // Claude reads at most 1568 px on the long side (as src/lib/rag/indexing/vision.ts).
 const MAX_SIDE = 1568;
 const MAX_NAME_LENGTH = 200;
@@ -20,6 +28,9 @@ export const ATTACHMENT_ERRORS = {
   unreadable: "Fichier illisible.",
   images: "Le modèle de la conversation ne lit pas les images.",
   documents: "Le modèle de la conversation ne lit pas les documents.",
+  pixels: "Image trop grande (plus de 50 millions de pixels).",
+  unzipped: "Document trop volumineux une fois décompressé (plus de 50 Mo).",
+  total: "Les fichiers dépassent 22 Mo au total une fois préparés : envoyez-les en plusieurs messages.",
 } as const;
 
 /** A file checked and ready to be stored: images reduced and reencoded. */
@@ -78,15 +89,23 @@ export async function prepareAttachment(name: string, data: Buffer): Promise<Pre
         const pdf = await getDocumentProxy(new Uint8Array(data));
         return { ...base, kind: "DOCUMENT", mime: "application/pdf", data, pages: pdf.numPages };
       }
-      case "zip":
+      case "zip": {
+        // Read from the central directory, nothing unzipped yet.
+        const zip = await JSZip.loadAsync(data);
+        const unzipped = Object.values(zip.files)
+          .reduce((total, file) => total + ((file as unknown as { _data?: { uncompressedSize?: number } })._data?.uncompressedSize ?? 0), 0);
+        if (unzipped > MAX_DOCX_UNZIPPED) return { error: ATTACHMENT_ERRORS.unzipped };
         // A ZIP that is no Word document has no word/document.xml: mammoth throws.
         await mammoth.extractRawText({ buffer: data });
         return { ...base, kind: "DOCUMENT", mime: DOCX_MIME, data };
+      }
       case "txt":
         return { ...base, kind: "DOCUMENT", mime: "text/plain", data };
       default: {
+        const { width = 0, height = 0 } = await sharp(data).metadata();
+        if (width * height > MAX_IMAGE_PIXELS) return { error: ATTACHMENT_ERRORS.pixels };
         // Upright from its EXIF orientation; the first frame of a GIF.
-        const image = sharp(data).rotate().resize({ width: MAX_SIDE, height: MAX_SIDE, fit: "inside", withoutEnlargement: true });
+        const image = sharp(data, { limitInputPixels: MAX_IMAGE_PIXELS }).rotate().resize({ width: MAX_SIDE, height: MAX_SIDE, fit: "inside", withoutEnlargement: true });
         const jpeg = type === "jpeg";
         const { data: out, info } = await (jpeg ? image.jpeg({ quality: 85 }) : image.png()).toBuffer({ resolveWithObject: true });
         return { ...base, kind: "IMAGE", mime: jpeg ? "image/jpeg" : "image/png", data: out, width: info.width, height: info.height };

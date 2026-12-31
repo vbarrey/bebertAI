@@ -151,6 +151,11 @@ describe("attachments in the database", () => {
     assert.ok("files" in accepted && accepted.files.length === 1);
   });
 
+  it("refuses files over 22 MB together, each under 10 MB", async () => {
+    const large = (name: string) => new File([new Uint8Array(8 * 1024 * 1024).fill(0x61)], name);
+    assert.deepEqual(await checkAttachments(conversations.other, [large("a.txt"), large("b.txt"), large("c.txt")]), { error: ATTACHMENT_ERRORS.total, errors: [] });
+  });
+
   it("project and library destinations also create a document, the conversation one does not", async () => {
     const messageId = await message(conversations.inProject);
     const image = await prepared("atelier.png", await png(30, 20));

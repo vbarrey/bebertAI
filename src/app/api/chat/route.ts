@@ -56,7 +56,7 @@ export async function POST(req: Request) {
     if (uploads.length > 0) {
         const checked = await checkAttachments(conversationId, uploads);
         if ("errors" in checked) {
-            return NextResponse.json({ error: "Fichiers refusés.", fichiers: checked.errors }, { status: 422 });
+            return NextResponse.json({ error: checked.error ?? "Fichiers refusés.", fichiers: checked.errors }, { status: 422 });
         }
         files = checked.files;
     }

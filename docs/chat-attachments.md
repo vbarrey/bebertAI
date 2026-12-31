@@ -7,7 +7,10 @@ Branche serveur : `feat/chat-attachments-server`. Toute évolution du contrat pa
 - Formats, vérifiés par le contenu (octets magiques), jamais par l'extension ni le type annoncé :
   - images : PNG, JPEG, WebP, GIF (première image seulement) ;
   - documents : PDF, DOCX, TXT (texte UTF-8 sans octet nul).
-- 5 fichiers au plus par message, 10 Mo au plus par fichier, requête de 51 Mo au plus.
+- 5 fichiers au plus par message, 10 Mo au plus par fichier, requête de 51 Mo au plus, et 22 Mo au plus pour les
+  fichiers du message une fois préparés (images réduites) : en base64, ils restent sous les 32 Mo par requête
+  d'Anthropic.
+- Images de 50 millions de pixels au plus ; DOCX de 50 Mo au plus une fois décompressé.
 - Les images sont réduites à 1568 px au plus sur le grand côté et réencodées : JPEG reste JPEG, PNG/WebP/GIF
   deviennent PNG. Le `mime`, la `size`, `width` et `height` renvoyés sont ceux du fichier stocké.
 - Le modèle de la conversation doit avoir la capacité `VISION` pour les images, `DOCUMENTS` pour les PDF/DOCX/TXT.
@@ -18,7 +21,7 @@ Branche serveur : `feat/chat-attachments-server`. Toute évolution du contrat pa
   - `library` : crée EN PLUS un document de la bibliothèque, indexé.
   Dans tous les cas le fichier part au modèle avec le message. Un document identique (même contenu) déjà présent
   chez l'utilisateur n'est pas recréé : la pièce jointe pointe vers lui (et, pour `project`, il rejoint la sélection
-  du projet).
+  du projet). Pour `library`, s'il appartient déjà à un projet, il y reste : il n'apparaît pas dans la bibliothèque.
 
 ## Capacités du modèle (données des modèles envoyées à l'UI)
 
@@ -57,13 +60,17 @@ Erreurs AVANT le flux (rien n'est enregistré), en JSON :
 | 404    | conversation introuvable (ou d'un autre utilisateur)                                                |
 | 411    | multipart sans `Content-Length`                                                                     |
 | 413    | requête de plus de 51 Mo                                                                            |
-| 422    | au moins un fichier refusé : `fichiers` donne la raison de chacun (les autres ne sont pas envoyés)  |
+| 422    | au moins un fichier refusé : `fichiers` donne la raison de chacun (les autres ne sont pas envoyés) ; ou les fichiers dépassent 22 Mo au total une fois préparés : `error` le dit, `fichiers` est vide |
 
 Erreurs par fichier (`erreur`) :
 - `Format non pris en charge (PNG, JPEG, WebP, GIF, PDF, DOCX, TXT).`
 - `Fichier trop volumineux (plus de 10 Mo).`
 - `Fichier vide.`
 - `Fichier illisible.` (image ou PDF corrompu, ZIP qui n'est pas un DOCX)
+- `Image trop grande (plus de 50 millions de pixels).`
+- `Document trop volumineux une fois décompressé (plus de 50 Mo).`
+
+Refus de l'ensemble (`error`, 422) : `Les fichiers dépassent 22 Mo au total une fois préparés : envoyez-les en plusieurs messages.`
 - `Le modèle de la conversation ne lit pas les images.`
 - `Le modèle de la conversation ne lit pas les documents.`
 
