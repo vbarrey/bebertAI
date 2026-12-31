@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useState, useSyncExternalStore, type DragEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
 import { Camera, FileText, FolderOpen, Images, Plus, X } from "lucide-react";
@@ -14,12 +14,40 @@ import {
   ATTACHMENT_ACCEPT,
   DESTINATION_LABELS,
   IMAGE_ACCEPT,
+  attachmentErrors,
+  attachmentKind,
+  firstCompatibleModel,
+  unreadableAttachments,
   type AttachmentDestination,
+  type AttachmentKind,
 } from "@/lib/chat/attachments";
+import type { ChatProviderOption } from "@/lib/queries/chat-models";
 import type { ChatAttachment } from "@/types/chat";
 
 // A file joined in the input, until the question is sent; refused files stay shown with their error, never sent.
 export type PendingFile = { key: string; file: File; error?: string };
+
+/** The files joined with those just added, each of these with its error when it cannot be sent. */
+export function addPendingFiles(previous: PendingFile[], added: File[]): PendingFile[] {
+  const errors = attachmentErrors(added, previous.filter((file) => !file.error).length);
+  return [...previous, ...added.map((file, index) => ({ key: crypto.randomUUID(), file, error: errors[index] ?? undefined }))];
+}
+
+/**
+ * The kinds of files that can be sent, « Mistral ne lit pas les images » when the chosen model cannot read them, and
+ * then the first model reading them when the model can still change.
+ */
+export function checkAttachments(files: PendingFile[], providers: ChatProviderOption[], model: { providerId: string; modelName: string }, canSwitch: boolean) {
+  const chosen = providers.find((provider) => provider.id === model.providerId)?.models.find((option) => option.name === model.modelName);
+  const kinds = [...new Set(files.filter((file) => !file.error).map(({ file }) => attachmentKind(file)))] as AttachmentKind[];
+  // A model no longer offered reads no file.
+  const unreadable = unreadableAttachments(chosen ?? { acceptsImages: false, acceptsDocuments: false }, kinds);
+  return {
+    kinds,
+    unreadable: unreadable && `${chosen?.displayName || model.modelName} ${unreadable}`,
+    compatible: unreadable && canSwitch ? firstCompatibleModel(providers, kinds) : null,
+  };
+}
 
 // Same bound as Tailwind's sm: the phone layout below it.
 const PHONE = "(max-width: 39.99rem)";
@@ -280,8 +308,40 @@ export function AttachmentTray({ files, onRemove, progress, filesError, destinat
   );
 }
 
-/** Over the conversation while files are dragged on it. */
-export function DropOverlay({ visible }: { visible: boolean }) {
+const draggedFiles = (event: DragEvent) => event.dataTransfer.types.includes("Files");
+
+/** Where files can be dropped: shows so while they are dragged over it. */
+export function FileDropZone({ onFiles, className, children }: { onFiles: (files: File[]) => void; className?: string; children: ReactNode }) {
+  const [dragging, setDragging] = useState(false);
+
+  return (
+    <div
+      className={cn("relative", className)}
+      onDragEnter={(event) => {
+        if (!draggedFiles(event)) return;
+        event.preventDefault();
+        setDragging(true);
+      }}
+      onDragOver={(event) => {
+        if (draggedFiles(event)) event.preventDefault();
+      }}
+      onDragLeave={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false);
+      }}
+      onDrop={(event) => {
+        if (!draggedFiles(event)) return;
+        event.preventDefault();
+        setDragging(false);
+        onFiles(Array.from(event.dataTransfer.files));
+      }}
+    >
+      <DropOverlay visible={dragging} />
+      {children}
+    </div>
+  );
+}
+
+function DropOverlay({ visible }: { visible: boolean }) {
   return (
     <AnimatePresence>
       {visible && (

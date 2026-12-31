@@ -6,18 +6,18 @@ import { toast } from "sonner";
 
 import type { ChatMessage } from "@/types/chat";
 import type { ChatStreamEvent } from "@/lib/ai/types";
-import { attachmentErrors, type AttachmentDestination } from "@/lib/chat/attachments";
+import type { AttachmentDestination } from "@/lib/chat/attachments";
 
 import { generateConversationTitle, removeLastExchange } from "@/lib/mutations/conversation";
 import { provisionalTitle } from "@/lib/ai/chat/title";
 
 import { ChatInput } from "./ChatInput";
-import { DropOverlay, type PendingFile } from "./ChatAttachments";
+import { FileDropZone, addPendingFiles, type PendingFile } from "./ChatAttachments";
 import { ConversationTitle } from "./ConversationTitle";
 import { MessageList } from "./MessageList";
 import { takePendingQuestion } from "./pending-question";
 
-import { useEffect, useRef, useState, type DragEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { ChatProviderOption } from "@/lib/queries/chat-models";
 
@@ -90,8 +90,6 @@ function postWithFiles(body: FormData, signal: AbortSignal, onProgress: (progres
   });
 }
 
-const draggedFiles = (event: DragEvent) => event.dataTransfer.types.includes("Files");
-
 export function Chat({ conversationId, title: initialTitle, messages, providersModels, initialModel, hasIndexedDocuments, inProject }: ChatProps) {
   const [chatMessages, setChatMessages] = useState(messages);
   const [isStreaming, setIsStreaming] = useState(false);
@@ -104,7 +102,8 @@ export function Chat({ conversationId, title: initialTitle, messages, providersM
   const [destination, setDestination] = useState<AttachmentDestination>("conversation");
   // Share of the question and its files sent, while they are.
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
-  const [dragging, setDragging] = useState(false);
+  // The home page's question when the server refused its files: back in the input.
+  const [refusedQuestion, setRefusedQuestion] = useState<string>();
   // Why the server refused the files as a whole (over 22 Mo once prepared): under them until they change.
   const [filesError, setFilesError] = useState<string | null>(null);
 
@@ -114,31 +113,27 @@ export function Chat({ conversationId, title: initialTitle, messages, providersM
 
   function addFiles(added: File[]) {
     setFilesError(null);
-    setFiles((previous) => {
-      const errors = attachmentErrors(added, previous.filter((file) => !file.error).length);
-      return [...previous, ...added.map((file, index) => ({ key: crypto.randomUUID(), file, error: errors[index] ?? undefined }))];
-    });
+    setFiles((previous) => addPendingFiles(previous, added));
   }
 
   // Each file the server refused shows its reason; the reason of the whole request when it names none of them.
-  function showRefusal(refusal: ChatRefusal) {
+  function showRefusal(refusal: ChatRefusal, sentFiles: PendingFile[]) {
     const reasons = new Map(refusal.files.map(({ fichier, erreur }) => [fichier, erreur]));
-    if (!files.some(({ file }) => reasons.has(file.name))) setFilesError(refusal.message);
+    if (!sentFiles.some(({ file }) => reasons.has(file.name))) setFilesError(refusal.message);
     setFiles((previous) => previous.map((pending) => reasons.has(pending.file.name)
       ? { ...pending, error: `${pending.file.name} : ${reasons.get(pending.file.name)}` }
       : pending));
   }
 
   /**
-   * Asks the question after the given messages: the current ones, or fewer when an answer is asked again. With the
-   * files joined, true once the server took them, false when it refused them; without, true at once.
+   * Asks the question after the given messages: the current ones, or fewer when an answer is asked again. With
+   * files, true once the server took them, false when it refused them; without, true at once.
    */
-  async function send(message: string, previousMessages: ChatMessage[], withFiles = false): Promise<boolean> {
+  async function send(message: string, previousMessages: ChatMessage[], sentFiles: PendingFile[] = [], to = destination): Promise<boolean> {
     const abort = new AbortController();
     abortRef.current = abort;
     setIsStreaming(true);
 
-    const sentFiles = withFiles ? files.filter((file) => !file.error) : [];
     const sent = sentFiles.map(({ file }) => file);
     let answer: ReadableStream<string> | undefined;
 
@@ -147,7 +142,7 @@ export function Chat({ conversationId, title: initialTitle, messages, providersM
       const body = new FormData();
       body.set("conversationId", conversationId);
       body.set("message", message);
-      body.set("destination", destination);
+      body.set("destination", to);
       for (const file of sent) body.append("files", file);
 
       setFilesError(null);
@@ -157,7 +152,7 @@ export function Chat({ conversationId, title: initialTitle, messages, providersM
       } catch (caught) {
         abortRef.current = null;
         setIsStreaming(false);
-        if (caught instanceof ChatRefusal) showRefusal(caught);
+        if (caught instanceof ChatRefusal) showRefusal(caught, sentFiles);
         else if (!abort.signal.aborted) toast.error(caught instanceof Error ? caught.message : "L'envoi a échoué.");
         return false;
       } finally {
@@ -283,12 +278,18 @@ export function Chat({ conversationId, title: initialTitle, messages, providersM
     }
   };
 
-  // Opened from the home page with a question: asked at once.
+  // Opened from the home page with a question: asked at once, its files shown in the input while they are sent.
   useEffect(() => {
-    const question = takePendingQuestion(conversationId);
+    const pending = takePendingQuestion(conversationId);
+    if (!pending || messages.length > 0) return;
     // The question comes from outside React (the home page's hand-off) and starts a request: an effect's job.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (question && messages.length === 0) void send(question, []);
+    /* eslint-disable react-hooks/set-state-in-effect */
+    setFiles(pending.files);
+    setDestination(pending.destination);
+    /* eslint-enable react-hooks/set-state-in-effect */
+    void send(pending.question, [], pending.files, pending.destination).then((sent) => {
+      if (!sent) setRefusedQuestion(pending.question);
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on opening the conversation.
   }, []);
 
@@ -305,27 +306,7 @@ export function Chat({ conversationId, title: initialTitle, messages, providersM
 
   return (
     <MotionConfig reducedMotion="user">
-      <div
-        className="relative flex min-h-0 flex-1 flex-col"
-        onDragEnter={(event) => {
-          if (!draggedFiles(event)) return;
-          event.preventDefault();
-          setDragging(true);
-        }}
-        onDragOver={(event) => {
-          if (draggedFiles(event)) event.preventDefault();
-        }}
-        onDragLeave={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false);
-        }}
-        onDrop={(event) => {
-          if (!draggedFiles(event)) return;
-          event.preventDefault();
-          setDragging(false);
-          addFiles(Array.from(event.dataTransfer.files));
-        }}
-      >
-        <DropOverlay visible={dragging} />
+      <FileDropZone className="flex min-h-0 flex-1 flex-col" onFiles={addFiles}>
         <ConversationTitle
           conversationId={conversationId}
           title={title}
@@ -338,8 +319,10 @@ export function Chat({ conversationId, title: initialTitle, messages, providersM
           onAskAgain={askAgain}
         />
         <ChatInput
+          key={refusedQuestion}
           conversationId={conversationId}
-          onSendMessage={(message) => send(message, chatMessages, true)}
+          initialMessage={refusedQuestion}
+          onSendMessage={(message) => send(message, chatMessages, files.filter((file) => !file.error))}
           onStop={() => abortRef.current?.abort()}
           isStreaming={isStreaming}
           providersModels={providersModels}
@@ -357,7 +340,7 @@ export function Chat({ conversationId, title: initialTitle, messages, providersM
           destination={destination}
           onDestinationChange={setDestination}
         />
-      </div>
+      </FileDropZone>
     </MotionConfig>
   );
 }

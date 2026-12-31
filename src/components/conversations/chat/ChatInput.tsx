@@ -14,16 +14,9 @@ import {
 } from "@/components/ui/input-group";
 
 import { AIModelSelector } from "./AIModelSelector";
-import { AttachButton, AttachmentTray, type PendingFile } from "./ChatAttachments";
+import { AttachButton, AttachmentTray, checkAttachments, type PendingFile } from "./ChatAttachments";
 import type { ChatProviderOption } from "@/lib/queries/chat-models";
-import {
-  attachmentKind,
-  availableDestinations,
-  firstCompatibleModel,
-  unreadableAttachments,
-  type AttachmentDestination,
-  type AttachmentKind,
-} from "@/lib/chat/attachments";
+import { availableDestinations, type AttachmentDestination } from "@/lib/chat/attachments";
 
 type Props = {
   conversationId: string;
@@ -33,6 +26,8 @@ type Props = {
   isStreaming: boolean;
   providersModels: ChatProviderOption[];
   initialModel: { providerId: string; modelName: string };
+  // The question in the input on opening: the home page's one when the server refused its files.
+  initialMessage?: string;
   // The model can only be picked before the first message.
   modelLocked: boolean;
   files: PendingFile[];
@@ -52,6 +47,7 @@ export function ChatInput({
   isStreaming,
   providersModels,
   initialModel,
+  initialMessage = "",
   modelLocked,
   files,
   onFiles,
@@ -68,7 +64,7 @@ export function ChatInput({
 
   const [isUpdatingModel, setIsUpdatingModel] = useState(false);
 
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useState(initialMessage);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -125,13 +121,7 @@ export function ChatInput({
     await selectModel(providerId, nextModelName);
   }
 
-  const model = providersModels.find((provider) => provider.id === providerId)?.models.find((model) => model.name === modelName);
-  const kinds = [...new Set(files.filter((file) => !file.error).map(({ file }) => attachmentKind(file)))] as AttachmentKind[];
-  // A model no longer offered reads no file.
-  const unreadable = unreadableAttachments(model ?? { acceptsImages: false, acceptsDocuments: false }, kinds);
-  const compatible = unreadable && !modelLocked
-    ? firstCompatibleModel(providersModels, kinds)
-    : null;
+  const { kinds, unreadable, compatible } = checkAttachments(files, providersModels, { providerId, modelName }, !modelLocked);
 
   const canSend = (message.trim() !== "" || kinds.length > 0) && !unreadable && !isStreaming && !isUpdatingModel;
 
@@ -150,7 +140,7 @@ export function ChatInput({
         destinations={availableDestinations(inProject)}
         destination={destination}
         onDestinationChange={onDestinationChange}
-        unreadable={unreadable && `${model?.displayName || modelName} ${unreadable}`}
+        unreadable={unreadable}
         compatibleModel={compatible && {
           label: compatible.model.displayName || compatible.model.name,
           select: () => void selectModel(compatible.providerId, compatible.model.name),

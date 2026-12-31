@@ -8,10 +8,19 @@ import { toast } from "sonner";
 import { startConversation } from "@/lib/mutations/conversation";
 import type { ChatProviderOption } from "@/lib/queries/chat-models";
 import { AIModelSelector } from "@/components/conversations/chat/AIModelSelector";
+import {
+  AttachButton,
+  AttachmentTray,
+  FileDropZone,
+  addPendingFiles,
+  checkAttachments,
+  type PendingFile,
+} from "@/components/conversations/chat/ChatAttachments";
 import { setPendingQuestion } from "@/components/conversations/chat/pending-question";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { TruncatedText } from "@/components/ui/truncated-text";
+import { availableDestinations, type AttachmentDestination } from "@/lib/chat/attachments";
 import { cn } from "@/lib/utils";
 
 const LIBRARY = "library";
@@ -24,12 +33,17 @@ type Props = {
   disabled?: boolean;
 };
 
-/** The question asked from the home page: it opens a conversation, in the library or a project, and asks it there. */
+/**
+ * The question asked from the home page, with its files: it opens a conversation, in the library or a project, and
+ * asks it there.
+ */
 export function HomeQuestion({ providersModels, initialModel, projects, disabled = false }: Props) {
   const router = useRouter();
   const [question, setQuestion] = useState("");
   const [scope, setScope] = useState(LIBRARY);
   const [model, setModel] = useState(initialModel);
+  const [files, setFiles] = useState<PendingFile[]>([]);
+  const [chosenDestination, setDestination] = useState<AttachmentDestination>("conversation");
   const [pending, startTransition] = useTransition();
   // Left before the conversation was opened: neither taken there nor asked later.
   const mounted = useRef(true);
@@ -43,8 +57,14 @@ export function HomeQuestion({ providersModels, initialModel, projects, disabled
   const modelId = providersModels
     .find((provider) => provider.id === model.providerId)
     ?.models.find((option) => option.name === model.modelName)?.id ?? null;
-  const canSend = !disabled && !pending && question.trim() !== "";
   const projectName = projects.find((project) => project.id === scope)?.name;
+  const destinations = availableDestinations(projectName !== undefined);
+  // « Ce projet » chosen, then the library searched: the files stay in the conversation.
+  const destination = destinations.includes(chosenDestination) ? chosenDestination : "conversation";
+  const { kinds, unreadable, compatible } = checkAttachments(files, providersModels, model, true);
+  const canSend = !disabled && !pending && (question.trim() !== "" || kinds.length > 0) && !unreadable;
+
+  const addFiles = (added: File[]) => setFiles((previous) => addPendingFiles(previous, added));
 
   function selectProvider(providerId: string) {
     const provider = providersModels.find((option) => option.id === providerId);
@@ -62,7 +82,7 @@ export function HomeQuestion({ providersModels, initialModel, projects, disabled
       try {
         const conversationId = await startConversation(scope === LIBRARY ? null : scope, modelId);
         if (!mounted.current) return;
-        setPendingQuestion(conversationId, asked);
+        setPendingQuestion(conversationId, { question: asked, files: files.filter((file) => !file.error), destination });
         router.push(`/conversations/${conversationId}`);
       } catch {
         toast.error("Impossible d'ouvrir la conversation.");
@@ -70,7 +90,7 @@ export function HomeQuestion({ providersModels, initialModel, projects, disabled
     });
   }
 
-  return (
+  const form = (
     <form
       onSubmit={(event) => {
         event.preventDefault();
@@ -81,6 +101,21 @@ export function HomeQuestion({ providersModels, initialModel, projects, disabled
         disabled && "bg-muted shadow-none",
       )}
     >
+      <AttachmentTray
+        files={files}
+        onRemove={(key) => setFiles((previous) => previous.filter((file) => file.key !== key))}
+        progress={null}
+        filesError={null}
+        destinations={destinations}
+        destination={destination}
+        onDestinationChange={setDestination}
+        unreadable={unreadable}
+        compatibleModel={compatible && {
+          label: compatible.model.displayName || compatible.model.name,
+          select: () => setModel({ providerId: compatible.providerId, modelName: compatible.model.name }),
+        }}
+      />
+
       <label htmlFor="home-question" className="sr-only">Votre question</label>
       <textarea
         id="home-question"
@@ -88,6 +123,12 @@ export function HomeQuestion({ providersModels, initialModel, projects, disabled
         value={question}
         disabled={disabled}
         onChange={(event) => setQuestion(event.target.value)}
+        onPaste={(event) => {
+          const pasted = Array.from(event.clipboardData.files);
+          if (pasted.length === 0) return;
+          event.preventDefault();
+          addFiles(pasted);
+        }}
         onKeyDown={(event) => {
           // Enter sends, Shift+Enter goes to the line; not while an IME composes a character.
           if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -104,6 +145,8 @@ export function HomeQuestion({ providersModels, initialModel, projects, disabled
       <div className="flex flex-wrap items-center gap-2">
         {!disabled && (
           <>
+            <AttachButton onFiles={addFiles} />
+
             <Select value={scope} onValueChange={setScope}>
               <SelectTrigger aria-label="Chercher dans" size="sm" className="h-8 max-w-56 min-w-0 rounded-full text-xs">
                 <Library className="size-3.5 shrink-0" aria-hidden />
@@ -146,4 +189,6 @@ export function HomeQuestion({ providersModels, initialModel, projects, disabled
       </div>
     </form>
   );
+
+  return disabled ? form : <FileDropZone onFiles={addFiles}>{form}</FileDropZone>;
 }
