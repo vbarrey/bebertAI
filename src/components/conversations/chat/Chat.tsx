@@ -138,7 +138,8 @@ export function Chat({ conversationId, title: initialTitle, messages, providersM
     abortRef.current = abort;
     setIsStreaming(true);
 
-    const sent = withFiles ? files.filter((file) => !file.error).map(({ file }) => file) : [];
+    const sentFiles = withFiles ? files.filter((file) => !file.error) : [];
+    const sent = sentFiles.map(({ file }) => file);
     let answer: ReadableStream<string> | undefined;
 
     // The question shows once the server took its files: until then, they show how much is sent.
@@ -162,7 +163,9 @@ export function Chat({ conversationId, title: initialTitle, messages, providersM
       } finally {
         setUploadProgress(null);
       }
-      setFiles([]);
+      // Only those sent: files joined while they were sent stay for the next question.
+      const sentKeys = new Set(sentFiles.map((file) => file.key));
+      setFiles((previous) => previous.filter((file) => !sentKeys.has(file.key)));
     }
 
     void readAnswer(message, previousMessages, abort, answer);

@@ -143,8 +143,15 @@ function LocalPreview({ file }: { file: File }) {
     return () => URL.revokeObjectURL(objectUrl);
   }, [file]);
 
-  // eslint-disable-next-line @next/next/no-img-element -- a local blob, not for next/image.
-  return url ? <img src={url} alt="" className="size-full object-cover" /> : null;
+  return url ? <Thumbnail src={url} /> : null;
+}
+
+/** An image filling its box, the document icon instead when it does not load (corrupt file, gone from the server). */
+function Thumbnail({ src }: { src: string }) {
+  const [broken, setBroken] = useState(false);
+  if (broken) return <FileText className="size-6 text-muted-foreground" aria-hidden />;
+  // eslint-disable-next-line @next/next/no-img-element -- a local blob or a private file of the app, not for next/image.
+  return <img src={src} alt="" className="size-full object-cover" onError={() => setBroken(true)} />;
 }
 
 type TrayProps = {
@@ -172,7 +179,7 @@ export function AttachmentTray({ files, onRemove, progress, filesError, destinat
     <div className="flex flex-col gap-2 px-1">
       <fieldset
         disabled={!!unreadable || progress !== null}
-        className="flex flex-col items-stretch gap-1.5 disabled:opacity-60 sm:flex-row sm:items-center sm:gap-2"
+        className={cn("flex flex-col items-stretch gap-1.5 sm:flex-row sm:items-center sm:gap-2", unreadable && "opacity-60")}
       >
         <span id="attachment-destination" className="sr-only text-xs text-muted-foreground sm:not-sr-only">Pour</span>
         <div
@@ -183,7 +190,11 @@ export function AttachmentTray({ files, onRemove, progress, filesError, destinat
           {destinations.map((option) => (
             <label
               key={option}
-              className="flex h-11 cursor-pointer items-center justify-center rounded-[11px] px-2.5 text-center text-xs leading-tight font-medium text-muted-foreground has-checked:bg-primary has-checked:text-primary-foreground has-focus-visible:ring-2 has-focus-visible:ring-ring has-disabled:cursor-not-allowed sm:h-6 sm:rounded-full"
+              className={cn(
+                "flex h-11 cursor-pointer items-center justify-center rounded-[11px] px-2.5 text-center text-xs leading-tight font-medium text-muted-foreground has-focus-visible:ring-2 has-focus-visible:ring-ring has-disabled:cursor-not-allowed sm:h-6 sm:rounded-full",
+                // The files cannot go anywhere: no destination looks chosen.
+                !unreadable && "has-checked:bg-primary has-checked:text-primary-foreground",
+              )}
             >
               <input
                 type="radio"
@@ -301,10 +312,9 @@ export function MessageAttachments({ attachments }: { attachments: ChatAttachmen
                 <button
                   type="button"
                   aria-label={`Agrandir ${attachment.name}`}
-                  className="block size-24 overflow-hidden rounded-xl border border-border outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="flex size-24 items-center justify-center overflow-hidden rounded-xl border border-border bg-muted outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  {/* eslint-disable-next-line @next/next/no-img-element -- served by the app, private to its owner. */}
-                  <img src={attachment.url} alt="" className="size-full object-cover" />
+                  <Thumbnail src={attachment.url} />
                 </button>
               </DialogTrigger>
               <DialogContent className="max-h-[90vh] gap-2 sm:max-w-3xl" aria-describedby={undefined}>
