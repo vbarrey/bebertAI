@@ -1,18 +1,19 @@
 import { MessageRole, MessageStatus } from "@prisma/client";
 import type { ChatStep } from "@/lib/ai/chat/steps";
 import type { ChatSource } from "@/lib/ai/types";
+import type { AttachmentDestination, AttachmentKind } from "@/lib/chat/attachments";
 
 // A file joined to a question, as the server stores it (docs/chat-attachments.md).
 export type ChatAttachment = {
     id: string;
-    kind: "image" | "document";
+    kind: AttachmentKind;
     mime: string;
     name: string;
     size: number;
     width: number | null;
     height: number | null;
     pages: number | null;
-    destination: "conversation" | "project" | "library";
+    destination: AttachmentDestination;
     documentId: string | null;
     url: string;
 };

@@ -10,9 +10,10 @@ type ChatPanelProps = {
   title: string | null;
   messages: ChatMessage[];
   model: { providerId: string; name: string } | null;
+  inProject: boolean;
 };
 
-export async function ChatPanel({ conversationId, title, messages, model }: ChatPanelProps) {
+export async function ChatPanel({ conversationId, title, messages, model, inProject }: ChatPanelProps) {
   const [providersModels, pipelineConfig, scope] = await Promise.all([
     getChatModelOptions(),
     getPipelineConfig(),
@@ -34,6 +35,7 @@ export async function ChatPanel({ conversationId, title, messages, model }: Chat
         messages={messages}
         providersModels={providersModels}
         hasIndexedDocuments={indexedDocuments > 0}
+        inProject={inProject}
         initialModel={offered
           ? { providerId: model.providerId, modelName: model.name }
           : pipelineConfig.parameters.generation}

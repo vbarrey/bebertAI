@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, Lock } from "lucide-react";
+import { ChevronDown, Eye, Lock } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
@@ -29,6 +29,13 @@ type Props = {
   onModelChange: (modelName: string) => void;
 };
 
+// VISION capability of the model.
+const readsImages = (model?: { acceptsImages: boolean }) => !!model?.acceptsImages;
+
+function ReadsImages() {
+  return <Eye className="size-3 shrink-0 text-muted-foreground" role="img" aria-label="Lit les images" />;
+}
+
 /** The model of the conversation; a click opens the provider and model choice until the first message. */
 export function AIModelSelector({
   providerId,
@@ -47,6 +54,7 @@ export function AIModelSelector({
     <>
       <ProviderAvatar providerId={providerId} size={18} className="shrink-0" />
       <TruncatedText>{label}</TruncatedText>
+      {readsImages(model) && <ReadsImages />}
       {provider && <TruncatedText className="hidden text-muted-foreground sm:block">{`· ${provider.name}`}</TruncatedText>}
     </>
   );
@@ -104,6 +112,7 @@ export function AIModelSelector({
                 {provider?.models.map((model) => (
                   <SelectItem key={model.id} value={model.name}>
                     <TruncatedText>{model.displayName || model.name}</TruncatedText>
+                    {readsImages(model) && <ReadsImages />}
                   </SelectItem>
                 ))}
               </SelectGroup>

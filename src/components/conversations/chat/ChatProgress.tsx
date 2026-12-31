@@ -2,6 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { AnimatePresence, motion } from "motion/react";
+import { Eye } from "lucide-react";
 
 import { TruncatedText } from "@/components/ui/truncated-text";
 import { chatStepLabel, type ChatStep } from "@/lib/ai/chat/steps";
@@ -27,7 +28,8 @@ export function ChatProgress({ step }: ChatProgressProps) {
 
   return (
     <div role="status" aria-live="polite" className="flex min-w-0 items-center gap-2 text-sm">
-      <ChatBebert expression={step.key === "READING" ? "reading" : "thinking"} size={BEBERT_SIZE} className="shrink-0" />
+      <ChatBebert expression={step.key === "READING" || step.key === "VIEWING" ? "reading" : "thinking"} size={BEBERT_SIZE} className="shrink-0" />
+      {step.key === "VIEWING" && <Eye className="size-4 shrink-0 text-muted-foreground" aria-hidden />}
       <AnimatePresence mode="wait" initial={false}>
         <motion.span
           key={label}
