@@ -12,6 +12,7 @@ import { VoyageProvider } from "@/lib/ai/voyage/provider";
 import { GoogleProvider } from "@/lib/ai/google/provider";
 import { DeepInfraProvider } from "@/lib/ai/deepinfra/provider";
 import { OllamaLocalProvider } from "@/lib/ai/ollama-local/provider";
+import { OpenAICompatibleProvider, parseOpenAICompatibleConfig } from "@/lib/ai/openai-compatible/provider";
 import { env } from "@/lib/env";
 import { createProviderClient, syncProviderModels } from "@/lib/ai/provider-factory";
 import { requireAdmin } from "@/lib/session";
@@ -27,13 +28,18 @@ const DescriptionSchema = z.string().trim().max(500, "Commentaire trop long (500
 const ApiKeyProviderSchema = z.object({
   name: NameSchema,
   description: DescriptionSchema,
-  // Required, except by Ollama local.
+  // Required, except by Ollama local and the OpenAI-compatible servers.
   apiKey: z.string().trim().default(""),
+  // The OpenAI-compatible servers only.
+  baseUrl: z.string().trim().optional(),
   defaultModel: z.string().trim().optional().transform((model) => model || undefined),
 });
 
-// Ollama local has no key, but is created from the same form.
-const API_KEY_PROVIDER_TYPES = [AIProviderType.OLLAMA_LOCAL, AIProviderType.OLLAMA_CLOUD, AIProviderType.ANTHROPIC, AIProviderType.VOYAGE, AIProviderType.GOOGLE, AIProviderType.DEEPINFRA] as const;
+// Ollama local has no key, an OpenAI-compatible server an optional one, but they are created from the same form.
+const API_KEY_PROVIDER_TYPES = [AIProviderType.OLLAMA_LOCAL, AIProviderType.OLLAMA_CLOUD, AIProviderType.ANTHROPIC, AIProviderType.VOYAGE, AIProviderType.GOOGLE, AIProviderType.DEEPINFRA, AIProviderType.OPENAI_COMPATIBLE] as const;
+
+// An OpenAI-compatible server on this machine: its models are local.
+const LOCAL_HOSTNAMES = new Set(["localhost", "127.0.0.1", "[::1]", "host.docker.internal"]);
 
 export type ApiKeyProviderType = (typeof API_KEY_PROVIDER_TYPES)[number];
 export type CreateApiKeyProviderInput = z.input<typeof ApiKeyProviderSchema>;
@@ -56,21 +62,32 @@ export async function createApiKeyProvider(
     return { error: parsed.error.issues.map((issue) => issue.message).join(" ") };
   }
 
-  const { name, description, ...credentials } = parsed.data;
-  const local = type === AIProviderType.OLLAMA_LOCAL;
-  if (local && !env.OLLAMA_URL) {
+  const { name, description, baseUrl, ...credentials } = parsed.data;
+  const ollamaLocal = type === AIProviderType.OLLAMA_LOCAL;
+  const openAICompatible = type === AIProviderType.OPENAI_COMPATIBLE;
+  if (ollamaLocal && !env.OLLAMA_URL) {
     return { error: "Ollama local n'est pas disponible sur ce serveur." };
   }
-  if (!local && !credentials.apiKey) {
+  if (!ollamaLocal && !openAICompatible && !credentials.apiKey) {
     return { error: "La clé API est requise." };
   }
-  const configuration: { apiKey?: string; defaultModel?: string } = local
+  let configuration: { apiKey?: string; defaultModel?: string; baseUrl?: string } = ollamaLocal
     ? { defaultModel: credentials.defaultModel }
     : credentials;
+  if (openAICompatible) {
+    try {
+      configuration = parseOpenAICompatibleConfig({ ...credentials, baseUrl });
+    } catch {
+      return { error: "L'URL de base doit être une adresse http(s), par exemple http://localhost:8001/v1." };
+    }
+  }
+  const local = ollamaLocal || (openAICompatible && LOCAL_HOSTNAMES.has(new URL(configuration.baseUrl!).hostname));
 
   try {
-    const client = local
+    const client = ollamaLocal
       ? new OllamaLocalProvider("", name)
+      : openAICompatible
+        ? new OpenAICompatibleProvider("", name, parseOpenAICompatibleConfig(configuration))
       : type === AIProviderType.OLLAMA_CLOUD
         ? new OllamaCloudProvider("", name, parseOllamaCloudConfig(credentials))
         : type === AIProviderType.ANTHROPIC

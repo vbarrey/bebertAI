@@ -1,0 +1,102 @@
+import assert from "node:assert/strict";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+import { after, before, describe, it } from "node:test";
+
+import { OpenAICompatibleProvider, parseOpenAICompatibleConfig } from "./provider";
+
+type Request = { method: string; url: string; authorization?: string; body: Record<string, unknown> | null };
+let requests: Request[] = [];
+let respond: (req: Request, res: ServerResponse) => void = () => {};
+
+const server = createServer(async (req: IncomingMessage, res) => {
+  let text = "";
+  for await (const chunk of req) text += chunk;
+  const request = { method: req.method!, url: req.url!, authorization: req.headers.authorization, body: text ? JSON.parse(text) : null };
+  requests.push(request);
+  respond(request, res);
+});
+
+function json(res: ServerResponse, status: number, body: unknown) {
+  res.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(body));
+}
+
+let baseUrl = "";
+before(async () => {
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`;
+});
+after(() => server.close());
+
+function provider(apiKey?: string) {
+  requests = [];
+  return new OpenAICompatibleProvider("id", "vLLM", parseOpenAICompatibleConfig({ baseUrl: `${baseUrl}/`, apiKey }));
+}
+
+describe("OpenAICompatibleProvider", () => {
+  it("lists the served models, without key when none is set", async () => {
+    respond = (_, res) => json(res, 200, { data: [{ id: "zai-org/GLM-OCR" }] });
+
+    assert.deepEqual(await provider().models(), [{ name: "zai-org/GLM-OCR" }]);
+    assert.equal(requests[0]!.url, "/v1/models");
+    assert.equal(requests[0]!.authorization, undefined);
+  });
+
+  it("streams the chat answer, with the key and the JSON schema", async () => {
+    respond = (_, res) => {
+      res.writeHead(200, { "Content-Type": "text/event-stream" });
+      res.write('data: {"choices":[{"delta":{"role":"assistant"}}]}\n\ndata: {"choices":[{"delta":{"content":"{\\"contenu\\""}}]}\n\n');
+      res.end('data: {"choices":[{"delta":{"content":":\\"vide\\"}"}}]}\n\ndata: [DONE]\n\n');
+    };
+    const format = { type: "object", properties: { contenu: { type: "string" } } };
+
+    let answer = "";
+    for await (const chunk of provider("secret").chat({ modelName: "Qwen/Qwen3-4B", messages: [{ role: "user", content: "?" }], format, think: false })) {
+      answer += chunk.content;
+    }
+
+    assert.equal(answer, '{"contenu":"vide"}');
+    assert.equal(requests[0]!.authorization, "Bearer secret");
+    assert.deepEqual(requests[0]!.body!.response_format, { type: "json_schema", json_schema: { name: "answer", schema: format } });
+    assert.deepEqual(requests[0]!.body!.chat_template_kwargs, { enable_thinking: false });
+    assert.equal(requests[0]!.body!.stream, true);
+  });
+
+  it("sends the image in base64 and tells a cut answer", async () => {
+    respond = (_, res) => json(res, 200, { choices: [{ message: { content: "Texte" }, finish_reason: "length" }] });
+
+    const reading = await provider().describeImage({ model: "zai-org/GLM-OCR", image: Buffer.from("jpeg"), mimeType: "image/jpeg", prompt: "Text Recognition:", maxTokens: 10 });
+
+    assert.deepEqual(reading, { text: "Texte", truncated: true });
+    const [message] = requests[0]!.body!.messages as { content: unknown[] }[];
+    assert.deepEqual(message!.content, [
+      { type: "image_url", image_url: { url: `data:image/jpeg;base64,${Buffer.from("jpeg").toString("base64")}` } },
+      { type: "text", text: "Text Recognition:" },
+    ]);
+    assert.equal(requests[0]!.body!.max_tokens, 10);
+  });
+
+  it("embeds in the input order", async () => {
+    respond = (_, res) => json(res, 200, { data: [{ embedding: [2], index: 1 }, { embedding: [1], index: 0 }] });
+
+    assert.deepEqual(await provider().embed({ model: "Qwen/Qwen3-Embedding-4B", input: ["a", "b"] }), [[1], [2]]);
+    assert.equal(requests[0]!.url, "/v1/embeddings");
+  });
+
+  it("explains a refused key and a refused request, with its status", async () => {
+    respond = (_, res) => json(res, 401, { error: { message: "Unauthorized" } });
+    await assert.rejects(provider("bad").checkApiKey(), /refuse la clé API/);
+
+    respond = (_, res) => json(res, 400, { error: { message: "max_tokens is too large" } });
+    await assert.rejects(provider().embed({ model: "m", input: ["a"] }), (error: Error & { status?: number }) =>
+      error.status === 400 && /STATUS 400\) : max_tokens is too large/.test(error.message));
+  });
+
+  it("names the address it cannot reach, and refuses a base URL that is not http(s)", async () => {
+    const closed = new OpenAICompatibleProvider("id", "vLLM", parseOpenAICompatibleConfig({ baseUrl: "http://127.0.0.1:1/v1" }));
+    await assert.rejects(closed.models(), /Impossible de joindre .*127\.0\.0\.1:1\/v1/);
+
+    assert.throws(() => parseOpenAICompatibleConfig({ baseUrl: "file:///etc/passwd" }));
+    assert.throws(() => parseOpenAICompatibleConfig({ baseUrl: "localhost:8001" }));
+  });
+});

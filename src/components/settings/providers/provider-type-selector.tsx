@@ -20,6 +20,7 @@ export const providerTypes = [
   { type: "VOYAGE", name: "Voyage AI", description: "Modèles d'embedding.", icon: "/icons/voyage.svg", source: "REMOTE" },
   { type: "GOOGLE", name: "Google Gemini", description: "Embedding Gemini, gratuit sur l'offre gratuite.", icon: "/icons/gemini.svg", source: "REMOTE" },
   { type: "DEEPINFRA", name: "DeepInfra", description: "Embedding Qwen3, le même modèle qu'Ollama local.", icon: "/icons/deepinfra.svg", source: "REMOTE" },
+  { type: "OPENAI_COMPATIBLE", name: "Compatible OpenAI (vLLM, etc.)", description: "Un serveur à l'API OpenAI, à l'adresse de votre choix.", icon: "/icons/server.svg", source: "LOCAL" },
 ] as const;
 
 export function ProviderTypeSelector({ onSelect, ollamaLocal = false }: Props) {

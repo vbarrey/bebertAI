@@ -1,8 +1,7 @@
 import { Capability } from "@prisma/client";
 
-import { AIModelInfo, ChatChunk, Embedding, EmbedRequest } from "../types";
-import { AIProviderClient } from "../provider";
-import { ProviderError } from "../errors";
+import { AIModelInfo, ChatChunk } from "../types";
+import { OpenAICompatibleError, OpenAICompatibleProvider } from "../openai-compatible/provider";
 
 // DeepInfra's OpenAI-compatible API. Fixed: a user cannot make the server call another address.
 const DEEPINFRA_HOST = "https://api.deepinfra.com/v1/openai";
@@ -12,8 +11,6 @@ const DEEPINFRA_HOST = "https://api.deepinfra.com/v1/openai";
 const DEEPINFRA_MODELS: AIModelInfo[] = [
   { name: "Qwen/Qwen3-Embedding-4B", displayName: "Qwen3 Embedding 4B", family: "qwen3", parameterSize: "4B", capabilities: [Capability.EMBEDDING], requiresCredits: true },
 ];
-
-const RATE_LIMIT_RETRIES = 6;
 
 export type DeepInfraConfiguration = { apiKey: string; defaultModel?: string };
 
@@ -25,31 +22,19 @@ export function parseDeepInfraConfig(config: unknown): DeepInfraConfiguration {
   return { apiKey, defaultModel: defaultModel ?? undefined };
 }
 
-export class DeepInfraError extends ProviderError {
-  constructor(message: string, options?: ErrorOptions) {
-    super(`[DEEPINFRA] ${message}`, options);
-    this.name = "DeepInfraError";
-  }
-}
+export class DeepInfraProvider extends OpenAICompatibleProvider {
+  protected label = "DeepInfra";
 
-export class DeepInfraProvider implements AIProviderClient {
-  constructor(public id: string, public name: string, private config: DeepInfraConfiguration) {}
+  constructor(id: string, name: string, config: DeepInfraConfiguration) {
+    super(id, name, { ...config, baseUrl: DEEPINFRA_HOST });
+  }
 
   async models(): Promise<AIModelInfo[]> {
     return DEEPINFRA_MODELS;
   }
 
   async *chat(): AsyncGenerator<ChatChunk> {
-    throw new DeepInfraError("Seuls les modèles d'embedding de DeepInfra sont proposés. Choisissez un autre fournisseur pour la génération.");
-  }
-
-  async embed(input: EmbedRequest): Promise<Embedding[]> {
-    const { data } = await this.request<{ data: { embedding: number[]; index: number }[] }>("/embeddings", {
-      model: input.model,
-      input: input.input,
-      encoding_format: "float",
-    });
-    return data.sort((a, b) => a.index - b.index).map(({ embedding }) => embedding);
+    throw new OpenAICompatibleError("Seuls les modèles d'embedding de DeepInfra sont proposés. Choisissez un autre fournisseur pour la génération.");
   }
 
   // A two-letter embedding: a fraction of a cent.
@@ -58,38 +43,12 @@ export class DeepInfraProvider implements AIProviderClient {
   }
 
   async updateConfig(config: unknown): Promise<void> {
-    this.config = parseDeepInfraConfig(config);
+    this.config = { ...parseDeepInfraConfig(config), baseUrl: DEEPINFRA_HOST };
   }
 
-  private async request<T>(path: string, body: unknown): Promise<T> {
-    for (let attempt = 0; ; attempt++) {
-      let res: Response;
-      try {
-        res = await fetch(`${DEEPINFRA_HOST}${path}`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${this.config.apiKey}` },
-          body: JSON.stringify(body),
-        });
-      } catch (error) {
-        throw new DeepInfraError("Impossible de joindre l'API DeepInfra.", { cause: error });
-      }
-
-      if (res.status === 429 && attempt < RATE_LIMIT_RETRIES) {
-        await new Promise((resolve) => setTimeout(resolve, 1000 * 2 ** attempt));
-        continue;
-      }
-      if (res.status === 401 || res.status === 403) {
-        throw new DeepInfraError("Clé API DeepInfra refusée.");
-      }
-      if (res.status === 402) {
-        throw new DeepInfraError("Crédit DeepInfra épuisé : ajoutez un moyen de paiement sur deepinfra.com.");
-      }
-      if (!res.ok) {
-        const detail = await res.json().then((json) => json?.detail?.error ?? json?.detail ?? json?.error?.message).catch(() => null);
-        throw new DeepInfraError(`(STATUS ${res.status}) ${typeof detail === "string" ? detail : res.statusText}`);
-      }
-
-      return res.json();
-    }
+  protected refusal(status: number, detail: string): string {
+    if (status === 401 || status === 403) return "Clé API DeepInfra refusée.";
+    if (status === 402) return "Crédit DeepInfra épuisé : ajoutez un moyen de paiement sur deepinfra.com.";
+    return super.refusal(status, detail);
   }
 }

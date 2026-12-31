@@ -11,6 +11,7 @@ import { GoogleProvider } from "./google/provider";
 import { parseGoogleConfig } from "./google/config";
 import { DeepInfraProvider, parseDeepInfraConfig } from "./deepinfra/provider";
 import { OllamaLocalProvider } from "./ollama-local/provider";
+import { OpenAICompatibleProvider, parseOpenAICompatibleConfig } from "./openai-compatible/provider";
 import { decryptApiKey } from "./provider-access";
 
 export function createProviderClient(stored: AIProvider): AIProviderClient {
@@ -30,6 +31,8 @@ export function createProviderClient(stored: AIProvider): AIProviderClient {
       return new DeepInfraProvider(provider.id, provider.name, parseDeepInfraConfig(provider.configuration));
     case AIProviderType.OLLAMA_LOCAL:
       return new OllamaLocalProvider(provider.id, provider.name);
+    case AIProviderType.OPENAI_COMPATIBLE:
+      return new OpenAICompatibleProvider(provider.id, provider.name, parseOpenAICompatibleConfig(provider.configuration));
     default:
       throw new Error(`Type de fournisseur non supporté : ${provider.type}`);
   }

@@ -418,6 +418,8 @@ enum AIProviderType {
   GOOGLE
   OPENAI
   ANTHROPIC
+  // A server with the OpenAI API at the URL set by the admin (vLLM...).
+  OPENAI_COMPATIBLE
 }
 
 enum AIProviderSource {
