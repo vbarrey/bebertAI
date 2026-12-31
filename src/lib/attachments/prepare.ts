@@ -13,7 +13,7 @@ export const MAX_ATTACHMENTS_TOTAL = 22 * 1024 * 1024;
 // Decoded in the web process: a 10 MB PNG of one colour can hold 16 000 × 16 000 px, about 1 GB once decoded.
 // Phone photos (12 to 50 Mpx) pass.
 const MAX_IMAGE_PIXELS = 50_000_000;
-// What a DOCX may hold once unzipped (its declared sizes): mammoth unzips it in memory.
+// What a DOCX may hold once really unzipped: mammoth unzips it in memory.
 export const MAX_DOCX_UNZIPPED = 50 * 1024 * 1024;
 // Claude reads at most 1568 px on the long side (as src/lib/rag/indexing/vision.ts).
 const MAX_SIDE = 1568;
@@ -72,6 +72,43 @@ export function cleanName(name: string): string {
 }
 
 /**
+ * Whether the ZIP unzips to more than `limit` bytes, counted as it is really unzipped (the sizes it declares can lie)
+ * and stopped there.
+ */
+type ZipStream = {
+  on(event: "data", listener: (chunk: Uint8Array) => void): ZipStream;
+  on(event: "error", listener: (error: Error) => void): ZipStream;
+  on(event: "end", listener: () => void): ZipStream;
+  pause(): ZipStream;
+  resume(): ZipStream;
+};
+
+async function unzipsOver(data: Buffer, limit: number): Promise<boolean> {
+  const zip = await JSZip.loadAsync(data);
+  let total = 0;
+  for (const file of Object.values(zip.files)) {
+    if (file.dir) continue;
+    const over = await new Promise<boolean>((resolve, reject) => {
+      // Documented by JSZip, missing from its typings.
+      const stream = (file as unknown as { internalStream(type: "uint8array"): ZipStream }).internalStream("uint8array");
+      stream
+        .on("data", (chunk: Uint8Array) => {
+          total += chunk.length;
+          if (total > limit) {
+            stream.pause();
+            resolve(true);
+          }
+        })
+        .on("error", reject)
+        .on("end", () => resolve(false))
+        .resume();
+    });
+    if (over) return true;
+  }
+  return false;
+}
+
+/**
  * Checks the file and gets it ready, or says why it is refused (ATTACHMENT_ERRORS). The type comes from the content
  * only. The model capabilities are checked by the caller, from `kind`.
  */
@@ -90,11 +127,7 @@ export async function prepareAttachment(name: string, data: Buffer): Promise<Pre
         return { ...base, kind: "DOCUMENT", mime: "application/pdf", data, pages: pdf.numPages };
       }
       case "zip": {
-        // Read from the central directory, nothing unzipped yet.
-        const zip = await JSZip.loadAsync(data);
-        const unzipped = Object.values(zip.files)
-          .reduce((total, file) => total + ((file as unknown as { _data?: { uncompressedSize?: number } })._data?.uncompressedSize ?? 0), 0);
-        if (unzipped > MAX_DOCX_UNZIPPED) return { error: ATTACHMENT_ERRORS.unzipped };
+        if (await unzipsOver(data, MAX_DOCX_UNZIPPED)) return { error: ATTACHMENT_ERRORS.unzipped };
         // A ZIP that is no Word document has no word/document.xml: mammoth throws.
         await mammoth.extractRawText({ buffer: data });
         return { ...base, kind: "DOCUMENT", mime: DOCX_MIME, data };

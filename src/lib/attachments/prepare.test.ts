@@ -35,5 +35,17 @@ describe("attachment decompression bombs", () => {
     const docx = await zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE" });
     assert.ok(docx.length < 1024 * 1024);
     assert.deepEqual(await prepareAttachment("bombe.docx", docx), { error: ATTACHMENT_ERRORS.unzipped });
+
+    // The same with its sizes rewritten to 1 000 bytes: counted as unzipped, not as declared.
+    const lying = Buffer.from(docx);
+    for (const [signature, offset] of [[0x04034b50, 22], [0x02014b50, 24]] as const) {
+      for (let at = lying.indexOf(Buffer.from([0x50, 0x4b])); at >= 0; at = lying.indexOf(Buffer.from([0x50, 0x4b]), at + 1)) {
+        if (at + offset + 4 <= lying.length && lying.readUInt32LE(at) === signature && lying.readUInt32LE(at + offset) > 1000) {
+          lying.writeUInt32LE(1000, at + offset);
+        }
+      }
+    }
+    assert.ok(!lying.equals(docx));
+    assert.deepEqual(await prepareAttachment("menteur.docx", lying), { error: ATTACHMENT_ERRORS.unzipped });
   });
 });

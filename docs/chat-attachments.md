@@ -10,7 +10,7 @@ Branche serveur : `feat/chat-attachments-server`. Toute évolution du contrat pa
 - 5 fichiers au plus par message, 10 Mo au plus par fichier, requête de 51 Mo au plus, et 22 Mo au plus pour les
   fichiers du message une fois préparés (images réduites) : en base64, ils restent sous les 32 Mo par requête
   d'Anthropic.
-- Images de 50 millions de pixels au plus ; DOCX de 50 Mo au plus une fois décompressé.
+- Images de 50 millions de pixels au plus ; DOCX de 50 Mo au plus une fois réellement décompressé (compté en décompressant, pas d'après les tailles annoncées).
 - Les images sont réduites à 1568 px au plus sur le grand côté et réencodées : JPEG reste JPEG, PNG/WebP/GIF
   deviennent PNG. Le `mime`, la `size`, `width` et `height` renvoyés sont ceux du fichier stocké.
 - Le modèle de la conversation doit avoir la capacité `VISION` pour les images, `DOCUMENTS` pour les PDF/DOCX/TXT.
