@@ -7,6 +7,7 @@
 # Each instance takes its weights, its KV cache (--kv-cache-memory) and 1 to 2 GB more; --gpu-memory-utilization is
 # only the ceiling checked at startup. They start one after the other. On Windows, a full GPU spills into shared
 # memory without error, and everything slows down: keep 1 GB free (nvidia-smi) and nothing of Ollama on the GPU.
+# Published on 127.0.0.1 only: vLLM has no key here, and Docker's published ports bypass the host firewall.
 
 x-vllm: &vllm
   image: vllm/vllm-openai:v0.36.0
@@ -36,7 +37,7 @@ services:
   vllm-ocr:
     <<: *vllm
     container_name: bebert-vllm-ocr
-    ports: ["8001:8000"]
+    ports: ["127.0.0.1:8001:8000"]
     command: >
       zai-org/GLM-OCR
       --gpu-memory-utilization 0.30
@@ -51,7 +52,7 @@ services:
   vllm-description:
     <<: *vllm
     container_name: bebert-vllm-description
-    ports: ["8002:8000"]
+    ports: ["127.0.0.1:8002:8000"]
     depends_on:
       vllm-ocr: { condition: service_healthy }
     command: >
@@ -69,7 +70,7 @@ services:
     <<: *vllm
     profiles: [embedding]
     container_name: bebert-vllm-embedding
-    ports: ["8003:8000"]
+    ports: ["127.0.0.1:8003:8000"]
     depends_on:
       vllm-description: { condition: service_healthy }
     command: >

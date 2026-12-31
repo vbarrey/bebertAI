@@ -265,7 +265,10 @@ docker compose -f docker-compose.vllm.yml up -d
 2. **Fournisseurs.** Dans Administration > Fournisseurs et modèles, un fournisseur « Compatible OpenAI (vLLM, etc.) »
    par instance : `http://127.0.0.1:8001/v1` et `http://127.0.0.1:8002/v1`. Écrire `127.0.0.1`, pas `localhost` : sous
    Windows, WSL peut écouter sur `[::1]` au même port, et `localhost` aboutit alors ailleurs (les requêtes restent sans
-   réponse). Les modèles viennent de `/v1/models` : cocher « Vision » sur GLM-OCR et « Génération » sur Qwen3, puis
+   réponse). Les ports ne sont publiés que sur `127.0.0.1` : les instances n'ont pas de clé, et Docker contourne le
+   pare-feu de l'hôte. Pour les joindre depuis une autre machine ou un autre réseau Docker, ajouter
+   `--api-key <clé>` à leur commande et la même clé dans le fournisseur, plutôt que d'ouvrir les ports. L'URL de
+   base se modifie ensuite depuis la fiche du fournisseur. Les modèles viennent de `/v1/models` : cocher « Vision » sur GLM-OCR et « Génération » sur Qwen3, puis
    les choisir dans le pipeline (lecture des images « OCR + description »).
 3. **Charge** (`.env` du worker) : `INDEXING_VISION_SLOTS=8` (images lues en même temps : 16 n'apporte rien) et
    `INDEXING_GPU_SLOTS=1` (documents embarqués en même temps : sur le CPU, en ajouter ne fait que partager les mêmes

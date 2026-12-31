@@ -12,7 +12,7 @@ import { VoyageProvider } from "@/lib/ai/voyage/provider";
 import { GoogleProvider } from "@/lib/ai/google/provider";
 import { DeepInfraProvider } from "@/lib/ai/deepinfra/provider";
 import { OllamaLocalProvider } from "@/lib/ai/ollama-local/provider";
-import { OpenAICompatibleProvider, parseOpenAICompatibleConfig } from "@/lib/ai/openai-compatible/provider";
+import { isLocalUrl, OpenAICompatibleProvider, parseOpenAICompatibleConfig } from "@/lib/ai/openai-compatible/provider";
 import { env } from "@/lib/env";
 import { createProviderClient, syncProviderModels } from "@/lib/ai/provider-factory";
 import { requireAdmin } from "@/lib/session";
@@ -37,9 +37,6 @@ const ApiKeyProviderSchema = z.object({
 
 // Ollama local has no key, an OpenAI-compatible server an optional one, but they are created from the same form.
 const API_KEY_PROVIDER_TYPES = [AIProviderType.OLLAMA_LOCAL, AIProviderType.OLLAMA_CLOUD, AIProviderType.ANTHROPIC, AIProviderType.VOYAGE, AIProviderType.GOOGLE, AIProviderType.DEEPINFRA, AIProviderType.OPENAI_COMPATIBLE] as const;
-
-// An OpenAI-compatible server on this machine: its models are local.
-const LOCAL_HOSTNAMES = new Set(["localhost", "127.0.0.1", "[::1]", "host.docker.internal"]);
 
 export type ApiKeyProviderType = (typeof API_KEY_PROVIDER_TYPES)[number];
 export type CreateApiKeyProviderInput = z.input<typeof ApiKeyProviderSchema>;
@@ -77,11 +74,12 @@ export async function createApiKeyProvider(
   if (openAICompatible) {
     try {
       configuration = parseOpenAICompatibleConfig({ ...credentials, baseUrl });
-    } catch {
-      return { error: "L'URL de base doit être une adresse http(s), par exemple http://localhost:8001/v1." };
+    } catch (error) {
+      return { error: errorMessage(error) };
     }
   }
-  const local = ollamaLocal || (openAICompatible && LOCAL_HOSTNAMES.has(new URL(configuration.baseUrl!).hostname));
+  // An OpenAI-compatible server on this machine or its network: its models are local.
+  const local = ollamaLocal || (openAICompatible && isLocalUrl(configuration.baseUrl!));
 
   try {
     const client = ollamaLocal
@@ -162,6 +160,8 @@ const ProviderDetailsSchema = z.object({
   description: DescriptionSchema,
   // Empty: the stored key is kept.
   apiKey: z.string().trim().optional().transform((apiKey) => apiKey || undefined),
+  // The OpenAI-compatible servers only; empty: the stored one is kept.
+  baseUrl: z.string().trim().optional().transform((baseUrl) => baseUrl || undefined),
 });
 
 /**
@@ -183,20 +183,40 @@ export async function updateProviderDetails(
     return { error: "Fournisseur introuvable." };
   }
 
-  const { apiKey, ...details } = parsed.data;
+  const { apiKey, baseUrl, ...details } = parsed.data;
+  const stored = provider.configuration as Prisma.JsonObject;
+  const newUrl = baseUrl && provider.type === AIProviderType.OPENAI_COMPATIBLE && baseUrl !== stored.baseUrl;
+  let next: Prisma.JsonObject | undefined = apiKey ? { ...stored, apiKey } : undefined;
+  if (newUrl) {
+    try {
+      next = { ...(next ?? stored), baseUrl: parseOpenAICompatibleConfig({ baseUrl }).baseUrl };
+    } catch (error) {
+      return { error: errorMessage(error) };
+    }
+  }
+
   let configuration: Prisma.InputJsonValue | undefined;
-  if (apiKey) {
-    const stored = provider.configuration as Prisma.JsonObject;
+  if (next) {
     try {
       // A key without the "enc:" mark reaches the client as it is.
-      await createProviderClient({ ...provider, configuration: { ...stored, apiKey } }).checkApiKey();
+      await createProviderClient({ ...provider, configuration: next }).checkApiKey();
     } catch (error) {
       return { error: error instanceof Error ? userErrorMessage(error, true) : "Impossible de joindre le fournisseur." };
     }
-    configuration = encryptApiKey({ ...stored, apiKey });
+    configuration = encryptApiKey(next);
   }
 
-  await prisma.aIProvider.update({ where: { id: provider.id }, data: { ...details, configuration } });
+  const source = newUrl ? (isLocalUrl(next!.baseUrl as string) ? AIProviderSource.LOCAL : AIProviderSource.REMOTE) : undefined;
+  const updated = await prisma.aIProvider.update({ where: { id: provider.id }, data: { ...details, configuration, source } });
+  // Another server may serve other models: the ones it no longer lists are removed.
+  if (newUrl) {
+    try {
+      await syncProviderModels(updated, createProviderClient(updated));
+    } catch (error) {
+      revalidatePath("/", "layout");
+      return { error: `Adresse enregistrée, mais les modèles n'ont pas pu être synchronisés : ${errorMessage(error)}.` };
+    }
+  }
   // Its name shows in the settings, the setup warning and the chat model selector.
   revalidatePath("/", "layout");
 }

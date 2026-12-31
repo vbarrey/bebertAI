@@ -3,7 +3,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { after, before, describe, it } from "node:test";
 
-import { OpenAICompatibleProvider, parseOpenAICompatibleConfig } from "./provider";
+import { isLocalUrl, OpenAICompatibleProvider, parseOpenAICompatibleConfig } from "./provider";
 
 type Request = { method: string; url: string; authorization?: string; body: Record<string, unknown> | null };
 let requests: Request[] = [];
@@ -108,5 +108,19 @@ describe("OpenAICompatibleProvider", () => {
 
     assert.throws(() => parseOpenAICompatibleConfig({ baseUrl: "file:///etc/passwd" }));
     assert.throws(() => parseOpenAICompatibleConfig({ baseUrl: "localhost:8001" }));
+    assert.throws(() => parseOpenAICompatibleConfig({ baseUrl: "http://user:secret@127.0.0.1:8001/v1" }), /ni de mot de passe/);
+  });
+
+  it("follows no redirect", async () => {
+    respond = (_, res) => res.writeHead(302, { Location: "http://169.254.169.254/" }).end();
+    await assert.rejects(provider().models(), /Impossible de joindre/);
+  });
+
+  it("tells the servers of this machine or its network", () => {
+    for (const url of ["http://127.0.0.1:8001/v1", "http://localhost:8001/v1", "http://vllm-ocr:8000/v1", "http://[::1]:8001/v1",
+      "http://host.docker.internal:8001/v1", "http://192.168.1.20:8001/v1", "http://10.0.0.5/v1", "http://172.20.0.3/v1"]) {
+      assert.equal(isLocalUrl(url), true, url);
+    }
+    for (const url of ["https://api.example.com/v1", "http://172.32.0.1/v1", "http://8.8.8.8/v1"]) assert.equal(isLocalUrl(url), false, url);
   });
 });

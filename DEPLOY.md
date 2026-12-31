@@ -70,7 +70,9 @@ locaux avec vLLM ».
    `CUDA_VISIBLE_DEVICES=-1`, puis redémarrage d'Ollama. Sinon, sous Windows, le GPU plein déborde sur la mémoire
    partagée et le débit s'effondre.
 3. Créer deux fournisseurs « Compatible OpenAI », d'URL `http://127.0.0.1:8001/v1` et `http://127.0.0.1:8002/v1`. Il
-   faut écrire `127.0.0.1` : `localhost` peut aboutir à `[::1]`, où WSL écoute parfois sur le même port. Cocher
+   faut écrire `127.0.0.1` : `localhost` peut aboutir à `[::1]`, où WSL écoute parfois sur le même port. Les ports ne
+   sont publiés que sur `127.0.0.1`, car vLLM n'a pas de clé et Docker contourne le pare-feu. Pour l'exposer
+   ailleurs, ajouter `--api-key` côté vLLM et la même clé dans le fournisseur. Cocher
    « Vision » sur GLM-OCR et « Génération » sur Qwen3, puis choisir le mode « OCR + description » dans le pipeline.
 4. Dans `.env` : `INDEXING_VISION_SLOTS=8` et `INDEXING_GPU_SLOTS=1`. On obtient environ 11 images/min, contre 6,7 avec
    Ollama seul ; l'embedding sur le CPU limite le débit.

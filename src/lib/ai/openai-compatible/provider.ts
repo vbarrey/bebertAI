@@ -7,15 +7,31 @@ const RATE_LIMIT_RETRIES = 6;
 
 export type OpenAICompatibleConfiguration = { baseUrl: string; apiKey?: string; defaultModel?: string };
 
-/** The base URL ends with /v1 (vLLM: http://localhost:8001/v1); the key is optional, a local server has none. */
+/**
+ * The base URL ends with /v1 (vLLM: http://127.0.0.1:8001/v1); the key is optional, a local server has none. Throws
+ * with a message for the admin.
+ */
 export function parseOpenAICompatibleConfig(config: unknown): OpenAICompatibleConfiguration {
   const { baseUrl, apiKey, defaultModel } = (config ?? {}) as Record<string, unknown>;
   const url = typeof baseUrl === "string" && URL.canParse(baseUrl) ? new URL(baseUrl) : null;
-  if (!url || !["http:", "https:"].includes(url.protocol)
-    || (apiKey != null && typeof apiKey !== "string") || (defaultModel != null && typeof defaultModel !== "string")) {
+  if (!url || !["http:", "https:"].includes(url.protocol)) {
+    throw new Error("L'URL de base doit être une adresse http(s), par exemple http://127.0.0.1:8001/v1.");
+  }
+  // fetch refuses them, and would repeat the password in its error.
+  if (url.username || url.password) {
+    throw new Error("L'URL de base ne doit pas contenir d'identifiant ni de mot de passe : mettez la clé dans « Clé API ».");
+  }
+  if ((apiKey != null && typeof apiKey !== "string") || (defaultModel != null && typeof defaultModel !== "string")) {
     throw new Error("Invalid OpenAI-compatible configuration");
   }
   return { baseUrl: url.href.replace(/\/+$/, ""), apiKey: apiKey || undefined, defaultModel: defaultModel || undefined };
+}
+
+/** A server on this machine or its network: a Docker service name (no dot), a loopback or private address. */
+export function isLocalUrl(baseUrl: string): boolean {
+  const host = new URL(baseUrl).hostname.replace(/^\[|\]$/g, "");
+  return !host.includes(".") || host === "host.docker.internal" || host === "::1"
+    || /^(127|10)\./.test(host) || /^192\.168\./.test(host) || /^172\.(1[6-9]|2\d|3[01])\./.test(host);
 }
 
 /** `status`: the HTTP status of a refused request, read by retryWhileBusy (503: server overloaded). */
@@ -92,9 +108,10 @@ export class OpenAICompatibleProvider implements AIProviderClient, VisionClient 
       let res: Response;
       try {
         res = await fetch(`${this.config.baseUrl}${path}`, body === undefined
-          ? { headers, signal }
-          : { method: "POST", headers, body: JSON.stringify(body), signal });
+          ? { headers, signal, redirect: "error" }
+          : { method: "POST", headers, body: JSON.stringify(body), signal, redirect: "error" });
       } catch (error) {
+        // An inference server does not redirect: a redirect is refused here, not followed to an internal address.
         throw new OpenAICompatibleError(`Impossible de joindre ${this.label} (${this.config.baseUrl}).`, undefined, { cause: error });
       }
 

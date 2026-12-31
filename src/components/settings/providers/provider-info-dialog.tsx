@@ -47,6 +47,7 @@ export function ProviderInfoDialog({ provider, children }: ProviderInfoDialogPro
   const [name, setName] = useState(provider.name);
   const [description, setDescription] = useState(provider.description ?? "");
   const [apiKey, setApiKey] = useState("");
+  const [baseUrl, setBaseUrl] = useState("");
   const [error, setError] = useState<string>();
   const [pending, startTransition] = useTransition();
 
@@ -57,6 +58,7 @@ export function ProviderInfoDialog({ provider, children }: ProviderInfoDialogPro
       setName(provider.name);
       setDescription(provider.description ?? "");
       setApiKey("");
+      setBaseUrl("");
       setError(undefined);
     }
   }
@@ -65,7 +67,7 @@ export function ProviderInfoDialog({ provider, children }: ProviderInfoDialogPro
     event.preventDefault();
     setError(undefined);
     startTransition(async () => {
-      const result = await updateProviderDetails(provider.id, { name, description, apiKey });
+      const result = await updateProviderDetails(provider.id, { name, description, apiKey, baseUrl });
       if (result?.error) return setError(result.error);
       toast.success(apiKey.trim() ? "Clé API vérifiée et enregistrée." : "Fournisseur enregistré.");
       setOpen(false);
@@ -107,6 +109,18 @@ export function ProviderInfoDialog({ provider, children }: ProviderInfoDialogPro
               <FieldLabel htmlFor="provider-name">Nom</FieldLabel>
               <Input id="provider-name" value={name} onChange={(event) => setName(event.target.value)} required />
             </Field>
+
+            {provider.type === "OPENAI_COMPATIBLE" && <Field>
+              <FieldLabel htmlFor="provider-base-url">Nouvelle URL de base</FieldLabel>
+              <Input
+                id="provider-base-url"
+                type="url"
+                value={baseUrl}
+                onChange={(event) => setBaseUrl(event.target.value)}
+                placeholder="Laisser vide pour garder l'adresse actuelle"
+              />
+              <FieldDescription>Vérifiée avant d&apos;être enregistrée ; les modèles sont ensuite synchronisés.</FieldDescription>
+            </Field>}
 
             <Field>
               <FieldLabel htmlFor="provider-api-key">Nouvelle clé API</FieldLabel>
@@ -182,7 +196,7 @@ function providerInfo(provider: Provider): { label: string; value: string }[] {
 
   return [
     { label: "Type", value: providerTypes.find(({ type }) => type === provider.type)?.name ?? provider.type },
-    { label: "Adresse de l'API", value: text(configuration.host) },
+    { label: "Adresse de l'API", value: text(configuration.host) ?? text(configuration.baseUrl) },
     { label: "Clé API", value: text(configuration.apiKey) },
     { label: "Modèle par défaut", value: text(configuration.defaultModel) },
     { label: "Ajouté le", value: new Date(provider.createdAt).toLocaleDateString("fr-FR", { dateStyle: "long" }) },
