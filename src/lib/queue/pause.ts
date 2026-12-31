@@ -92,7 +92,8 @@ export async function resumeIndexing(queue: PauseQueue, servers: LocalModelServe
   const failures = await wakeLocalModels(servers, released);
   if (failures.length > 0) return failures;
 
-  await timed(queue.resume());
+  // The key goes first: a resume run late, once Redis is back, must not restart the queue on refused calls.
   await timed((await redis(queue)).del(gpuKey(queue)));
+  await timed(queue.resume());
   return [];
 }
