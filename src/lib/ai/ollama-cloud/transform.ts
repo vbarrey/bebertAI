@@ -1,5 +1,6 @@
 import { Capability } from "@prisma/client";
-import { AIModelInfo, ChatRequestInput, ChatChunk } from "../types";
+import { AIModelInfo, ChatRequestInput, ChatChunk, MessageFile } from "../types";
+import { pdfFilesAsText } from "@/lib/rag/context";
 import type { ToolCall, ToolChatRequest } from "../tools";
 import { OllamaModel, OllamaChatRequest, OllamaChatChunk, OllamaToolCall } from "./types";
 
@@ -26,9 +27,16 @@ export function toAppCapabilities(ollamaCapabilities: string[] = []): Capability
     return ollamaCapabilities.flatMap((capability) => OLLAMA_CAPABILITIES[capability] ?? []);
 }
 
+/** Images in `images`, PDF as text after the content. */
+function withFiles<T extends { content: string }>(message: T, files: MessageFile[] | undefined): T & { images?: string[] } {
+    if (!files?.length) return message;
+    const images = files.flatMap((file) => (file.type === "image" ? [file.data] : []));
+    return { ...message, content: message.content + pdfFilesAsText(files), ...(images.length ? { images } : {}) };
+}
+
 export async function toOlllamaChatRequest(appChatRequest: ChatRequestInput): Promise<OllamaChatRequest> {
     return {
-        messages: appChatRequest.messages,
+        messages: appChatRequest.messages.map(({ role, content, files }) => withFiles({ role, content }, files)),
         model: appChatRequest.modelName,
         think: appChatRequest.think,
         keep_alive: appChatRequest.keepAlive,
@@ -53,11 +61,11 @@ export function toOllamaToolRequest(input: ToolChatRequest): OllamaChatRequest {
     const messages = input.messages.flatMap((message): OllamaChatRequest["messages"] => {
         switch (message.role) {
             case "tool":
-                return message.results.map((result) => ({
+                return message.results.map((result) => withFiles({
                     role: "tool",
                     content: result.content,
                     tool_name: callNames.get(result.callId) ?? "",
-                }));
+                }, result.files));
             case "assistant":
                 message.toolCalls?.forEach((call) => callNames.set(call.id, call.name));
                 return [{
@@ -69,7 +77,7 @@ export function toOllamaToolRequest(input: ToolChatRequest): OllamaChatRequest {
                         : {}),
                 }];
             default:
-                return [{ role: message.role, content: message.content }];
+                return [withFiles({ role: message.role, content: message.content }, message.files)];
         }
     });
 

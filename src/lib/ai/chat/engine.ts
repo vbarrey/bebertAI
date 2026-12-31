@@ -1,4 +1,4 @@
-import type { Message as PrismaMessage } from "@prisma/client";
+import type { MessageAttachment, Message as PrismaMessage } from "@prisma/client";
 import { ChatStreamEvent, Message } from "../types";
 import { messageRoleToString } from "@/lib/utils";
 import { buildRagContext, withRagContext } from "@/lib/rag/context";
@@ -15,6 +15,7 @@ import { supportsToolCalling } from "@/lib/ai/tools";
 import { runAgentLoop, withClassicFallback } from "@/lib/ai/agent/loop";
 import { agentMessages } from "@/lib/ai/agent/prompt";
 import { SourceRegistry } from "@/lib/ai/agent/tools";
+import { withAttachments } from "@/lib/attachments/attachments";
 
 type PipelineModel = { providerId: string; modelName: string };
 
@@ -57,7 +58,7 @@ export async function* generateAssistantResponse({
   userId: string;
   message: string;
   // Conversation messages, the last one being the user message to answer.
-  history: PrismaMessage[];
+  history: (PrismaMessage & { attachments: MessageAttachment[] })[];
 }): AsyncGenerator<ChatStreamEvent> {
   yield { type: "step", step: { key: "ANALYZING" } };
 
@@ -92,10 +93,12 @@ export async function* generateAssistantResponse({
 
   const ragContext = buildRagContext(firstPass);
   const systemPrompt = generation.systemPrompt.trim() || DEFAULT_SYSTEM_PROMPT;
-  const messages: Message[] = history.map((msg) => {
+  // The files of the question go with it, those of the earlier messages as a trace.
+  const messages: Message[] = await Promise.all(history.map((msg, index) => {
     const role = messageRoleToString(msg.role);
-    return { role, content: role === "assistant" ? stripCitations(msg.content) : msg.content };
-  });
+    const content = role === "assistant" ? stripCitations(msg.content) : msg.content;
+    return withAttachments({ role, content }, msg.attachments, index === history.length - 1);
+  }));
   const settings = {
     modelName: generationModel.modelName,
     temperature: generation.temperature,
@@ -129,7 +132,16 @@ export async function* generateAssistantResponse({
   yield* withClassicFallback(runAgentLoop({
     client: toolCalling,
     request: { ...settings, messages: agentMessages({ systemPrompt, history: messages, ragContext: buildRagContext(firstPass, { agent: true }) }) },
-    context: { conversationId, userId, parameters, translationModel },
+    context: {
+      conversationId, userId, parameters, translationModel,
+      // For voir_fichier, when the conversation has files.
+      ...(history.some((msg) => msg.attachments.length > 0) && {
+        accepts: {
+          images: await modelHasCapability(generationModel, "VISION"),
+          documents: await modelHasCapability(generationModel, "DOCUMENTS"),
+        },
+      }),
+    },
     sources,
     maxToolRounds: agent.maxToolRounds,
   }), classic);

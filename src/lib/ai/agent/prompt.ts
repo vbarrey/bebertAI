@@ -5,6 +5,7 @@ import { unframe, withRagContext } from "@/lib/rag/context";
 export { formatExcerpts, unframe } from "@/lib/rag/context";
 
 export const AGENT_INSTRUCTIONS = `Outils : tu peux chercher dans les documents de l'utilisateur (rechercher), les lister (lister_documents) et en lire un passage (lire_document).
+Les fichiers joints aux messages précédents n'apparaissent plus que par leur trace [Fichier joint : nom, id …] : voir_fichier les montre à nouveau, si la question en a besoin.
 Si le contexte documentaire joint à la question contient toute la réponse, réponds directement, sans outil.
 Sinon appelle d'abord les outils : quand une partie de la réponse manque, quand la question porte sur plusieurs documents (comparer, résumer un ensemble) ou sur des documents par leur date d'import, leur format ou leur nom. Le contexte ne montre que quelques extraits : d'autres documents peuvent exister.
 N'écris rien avant d'appeler un outil : appelle-le directement.
@@ -32,6 +33,6 @@ export function agentMessages({ systemPrompt, history, ragContext }: {
   return [
     { role: "system", content: `${systemPrompt}\n\n${AGENT_INSTRUCTIONS}` },
     ...history.slice(0, -1),
-    ...(question ? [{ role: "user" as const, content: withRagContext(question.content, ragContext) }] : []),
+    ...(question ? [{ role: "user" as const, content: withRagContext(question.content, ragContext), ...(question.files && { files: question.files }) }] : []),
   ];
 }

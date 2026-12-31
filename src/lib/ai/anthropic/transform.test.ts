@@ -122,7 +122,7 @@ describe("Anthropic tool calling", () => {
 
     it("announces the tools and vision capabilities on every Claude model", () => {
         const model = { id: "claude-opus-5-5", display_name: "Claude Opus 5.5" } as Anthropic.ModelInfo;
-        assert.deepEqual(toAppModel(model).capabilities, ["GENERATION", "TOOLS", "VISION"]);
+        assert.deepEqual(toAppModel(model).capabilities, ["GENERATION", "TOOLS", "VISION", "DOCUMENTS"]);
     });
 
     // A provider whose Claude streams the given text then ends with the given message.
@@ -248,5 +248,41 @@ describe("AnthropicProvider describeImage", () => {
         const { client } = provider({ stop_reason: "refusal", content: [] });
 
         await assert.rejects(client.describeImage(input), /refusé de lire l'image/);
+    });
+});
+
+describe("chat attachments sent to the providers", () => {
+    const image = { type: "image" as const, mimeType: "image/png" as const, data: "aW1n" };
+    const pdf = { type: "pdf" as const, name: "devis.pdf", data: "cGRm", text: "Devis atelier", pages: 2 };
+
+    it("Anthropic: image and document blocks before the text, files in a tool result", () => {
+        const request = toAnthropicChatRequest({ modelName: "claude-opus-5-5", messages: [{ role: "user", content: "Résume", files: [image, pdf] }] });
+        assert.deepEqual(request.messages[0]!.content, [
+            { type: "image", source: { type: "base64", media_type: "image/png", data: "aW1n" } },
+            { type: "document", source: { type: "base64", media_type: "application/pdf", data: "cGRm" }, title: "devis.pdf" },
+            { type: "text", text: "Résume" },
+        ]);
+
+        const tool = toAnthropicToolRequest({
+            modelName: "claude-opus-5-5", tools: [],
+            messages: [{ role: "tool", results: [{ callId: "c", content: "[Fichier joint : x]", files: [image] }] }],
+        });
+        assert.deepEqual((tool.messages[0]!.content as Anthropic.ToolResultBlockParam[])[0]!.content, [
+            { type: "text", text: "[Fichier joint : x]" },
+            { type: "image", source: { type: "base64", media_type: "image/png", data: "aW1n" } },
+        ]);
+    });
+
+    it("OpenAI-compatible and Ollama: images as their base64 parts, the PDF as framed text", async () => {
+        const { toOpenAIMessage } = await import("../openai-compatible/provider");
+        const { toOlllamaChatRequest } = await import("../ollama-cloud/transform");
+
+        const openai = toOpenAIMessage({ role: "user", content: "Résume", files: [image, pdf] });
+        assert.deepEqual((openai.content as { type: string }[])[0], { type: "image_url", image_url: { url: "data:image/png;base64,aW1n" } });
+        assert.match((openai.content as { text?: string }[])[1]!.text!, /^Résume\n\nFichier joint[\s\S]*<document nom="devis.pdf">\nDevis atelier\n<\/document>$/);
+
+        const [ollama] = (await toOlllamaChatRequest({ modelName: "m", messages: [{ role: "user", content: "Résume", files: [image, pdf] }] })).messages;
+        assert.deepEqual(ollama!.images, ["aW1n"]);
+        assert.match(ollama!.content, /<document nom="devis.pdf">/);
     });
 });

@@ -34,7 +34,7 @@ export function safeNext(next: string | undefined) {
 }
 
 export const config = {
-  // Not the build files nor the public images. Nor the import uploads: the proxy would buffer their body and keep
-  // only its first 10 MB; those routes check the session themselves.
-  matcher: ["/((?!_next/static|_next/image|api/documents/import|api/bundles/import|.*\\.(?:png|jpg|jpeg|svg|webp|ico)$).*)"],
+  // Not the build files nor the public images. Nor the uploads (imports, chat attachments): the proxy would buffer
+  // their body and keep only its first 10 MB; those routes check the session themselves.
+  matcher: ["/((?!_next/static|_next/image|api/documents/import|api/bundles/import|api/chat$|.*\\.(?:png|jpg|jpeg|svg|webp|ico)$).*)"],
 };

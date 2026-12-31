@@ -40,6 +40,7 @@ model User {
   documents     Document[]
   googleDrive   GoogleDriveConnection?
   bundleJobs    BundleJob[]
+  attachments   MessageAttachment[]
 }
 
 // Accounts are created from an invitation link sent by email (src/lib/invitations.ts).
@@ -191,8 +192,49 @@ model Message {
   updatedAt         DateTime     @updatedAt
 
   conversation      Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  attachments       MessageAttachment[]
 
   @@index([conversationId, createdAt])
+}
+
+// A file joined to a user message (docs/chat-attachments.md). Its file is under DOCUMENTS_STORAGE_PATH, named by the
+// server: deleted with its message by deleteAttachmentFiles (src/lib/attachments/attachments.ts).
+model MessageAttachment {
+  // "att_…": the model sees it in the trace and asks for it with voir_fichier.
+  id          String         @id
+  messageId   String
+  message     Message        @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind        AttachmentKind
+  // Of the stored file (images are reencoded).
+  mime        String
+  name        String
+  size        Int
+  width       Int?
+  height      Int?
+  // PDF only.
+  pages       Int?
+  storagePath String
+  destination AttachmentDestination @default(CONVERSATION)
+  // The document created (or found) for the project or library destination; it stays when the message goes.
+  documentId  String?
+  document    Document?      @relation(fields: [documentId], references: [id], onDelete: SetNull)
+  createdAt   DateTime       @default(now())
+
+  @@index([messageId])
+  @@index([userId])
+}
+
+enum AttachmentKind {
+  IMAGE
+  DOCUMENT
+}
+
+enum AttachmentDestination {
+  CONVERSATION
+  PROJECT
+  LIBRARY
 }
 
 enum DocumentSourceType {
@@ -242,6 +284,7 @@ model Document {
 
   chunks         Chunk[]
   indexingJobs   IndexingJob[]
+  attachments    MessageAttachment[]
 
   @@unique([userId, checksum])
   @@index([displayName])
@@ -405,8 +448,10 @@ enum Capability {
   RERANKING
   // The model can call tools (agent mode).
   TOOLS
-  // The model reads images (description and transcription at indexing).
+  // The model reads images (description and transcription at indexing, chat attachments).
   VISION
+  // The model reads the PDF, DOCX and TXT joined to a chat message.
+  DOCUMENTS
 }
 
 enum AIProviderType {

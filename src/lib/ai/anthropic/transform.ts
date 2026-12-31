@@ -1,6 +1,6 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { Capability } from "@prisma/client";
-import { AIModelInfo, ChatRequestInput } from "../types";
+import { AIModelInfo, ChatRequestInput, MessageFile } from "../types";
 import type { DescribeImageRequest, ToolChatRequest } from "../tools";
 
 // No response length in the pipeline: room for the answer and the model thinking.
@@ -10,8 +10,8 @@ export function toAppModel(model: Anthropic.ModelInfo): AIModelInfo {
   return {
     name: model.id,
     displayName: model.display_name,
-    // Claude models only generate, and all call tools and read images: Anthropic has no embedding API.
-    capabilities: [Capability.GENERATION, Capability.TOOLS, Capability.VISION],
+    // Claude models only generate, and all call tools, read images and PDF: Anthropic has no embedding API.
+    capabilities: [Capability.GENERATION, Capability.TOOLS, Capability.VISION, Capability.DOCUMENTS],
     // Every call is paid with the account credits.
     requiresCredits: true,
   };
@@ -47,6 +47,18 @@ function thinkingParams(input: { modelName: string; think?: boolean; format?: Re
   };
 }
 
+function fileBlock(file: MessageFile): Anthropic.ImageBlockParam | Anthropic.DocumentBlockParam {
+  return file.type === "image"
+    ? { type: "image", source: { type: "base64", media_type: file.mimeType, data: file.data } }
+    : { type: "document", source: { type: "base64", media_type: "application/pdf", data: file.data }, title: file.name };
+}
+
+/** The files first, then the text (Claude refuses an empty text block). */
+function userContent(content: string, files: MessageFile[] | undefined): Anthropic.MessageParam["content"] {
+  if (!files?.length) return content;
+  return [...files.map(fileBlock), ...(content ? [{ type: "text" as const, text: content }] : [])];
+}
+
 /**
  * The system messages go to the system prompt. The temperature is not sent: current Claude models refuse it.
  */
@@ -62,7 +74,7 @@ export function toAnthropicChatRequest(input: ChatRequestInput): Anthropic.Messa
     ...(system ? { system } : {}),
     messages: input.messages
       .filter((message) => message.role !== "system")
-      .map((message) => ({ role: message.role as "user" | "assistant", content: message.content })),
+      .map((message) => ({ role: message.role as "user" | "assistant", content: userContent(message.content, message.files) })),
     ...thinkingParams(input),
   };
 }
@@ -97,14 +109,14 @@ export function toAnthropicToolRequest(input: ToolChatRequest): Anthropic.Messag
       case "system":
         return [];
       case "user":
-        return [{ role: "user", content: message.content }];
+        return [{ role: "user", content: userContent(message.content, message.files) }];
       case "tool":
         return [{
           role: "user",
           content: message.results.map((result) => ({
             type: "tool_result",
             tool_use_id: result.callId,
-            content: result.content,
+            content: result.files?.length ? [{ type: "text" as const, text: result.content }, ...result.files.map(fileBlock)] : result.content,
             ...(result.isError ? { is_error: true } : {}),
           })),
         }];

@@ -1,5 +1,5 @@
 import { ToolsUnsupportedError, type ToolCall, type ToolCallingClient, type ToolChatRequest, type ToolMessage, type ToolResult } from "@/lib/ai/tools";
-import type { ChatSource } from "@/lib/ai/types";
+import type { ChatSource, MessageFile } from "@/lib/ai/types";
 import { AGENT_TOOLS, runTool, type AgentContext, type SourceRegistry } from "./tools";
 
 export const MAX_TOOL_ROUNDS = 4;
@@ -7,12 +7,14 @@ export const MAX_TOOL_ROUNDS = 4;
 export const MAX_CALLS_PER_ROUND = 4;
 // Characters of tool results sent back over the whole answer, checked before each call.
 export const MAX_RESULT_CHARS = 60_000;
+// What an image, or a PDF page, shown by voir_fichier counts in MAX_RESULT_CHARS: about its tokens.
+export const FILE_RESULT_CHARS = 6_000;
 const MAX_LABEL_QUERY = 80;
 
 // Same words as the classic answer cut by its limit (anthropic/provider.ts).
 export const EMPTY_ANSWER_MAX_TOKENS = "Réponse vide : la limite de tokens a été atteinte avant la réponse (réflexion du modèle ?). L'administrateur doit augmenter le nombre maximal de tokens (Administration > Pipeline).";
 
-export type AgentStep = { key: "SEARCHING" | "LISTING" | "READING"; label: string };
+export type AgentStep = { key: "SEARCHING" | "LISTING" | "READING" | "VIEWING"; label: string };
 
 // Same shapes as the chat stream events they become.
 export type AgentEvent =
@@ -21,6 +23,9 @@ export type AgentEvent =
   | { type: "content"; content: string }
   // The text of the turn so far is dropped: the model went on with tool calls.
   | { type: "content_reset" };
+
+const filesChars = (files: MessageFile[] = []) =>
+  files.reduce((total, file) => total + FILE_RESULT_CHARS * (file.type === "pdf" ? file.pages : 1), 0);
 
 const shorten = (text: string) => text.length > MAX_LABEL_QUERY ? `${text.slice(0, MAX_LABEL_QUERY).trimEnd()}…` : text;
 
@@ -61,7 +66,8 @@ export async function* runAgentLoop({
   // Holds the first pass excerpts already.
   sources: SourceRegistry;
   maxToolRounds: number;
-  execute?: (call: ToolCall, context: AgentContext, sources: SourceRegistry) => Promise<ToolResult>;
+  // label: the step of a voir_fichier call, known once it ran.
+  execute?: (call: ToolCall, context: AgentContext, sources: SourceRegistry) => Promise<ToolResult & { label?: string }>;
 }): AsyncGenerator<AgentEvent> {
   const messages: ToolMessage[] = [...request.messages];
   const rounds = Math.min(Math.max(maxToolRounds, 0), MAX_TOOL_ROUNDS);
@@ -107,11 +113,13 @@ export async function* runAgentLoop({
         continue;
       }
 
-      yield { type: "step", step: stepOf(call, readDocuments) };
+      const viewing = call.name === "voir_fichier";
+      if (!viewing) yield { type: "step", step: stepOf(call, readDocuments) };
 
       const before = sources.excerpts.length;
-      const result = await execute(call, context, sources);
-      resultChars += result.content.length;
+      const { label, ...result } = await execute(call, context, sources);
+      if (viewing) yield { type: "step", step: { key: "VIEWING", label: label ?? "Fichier introuvable" } };
+      resultChars += result.content.length + filesChars(result.files);
       results.push(result);
       if (call.name === "lire_document" && !result.isError) readDocuments.add(String(call.input.id));
       if (sources.excerpts.length > before) yield { type: "sources", sources: sources.sources() };
