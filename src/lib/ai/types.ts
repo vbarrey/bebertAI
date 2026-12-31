@@ -1,5 +1,6 @@
 import type { Capability } from "@prisma/client";
 import type { ChatStep } from "./chat/steps";
+import type { ChatAttachment } from "@/types/chat";
 
 export interface AIModelInfo {
   name: string;
@@ -62,21 +63,6 @@ export type ChatStreamEvent =
   | { type: "content_reset" }
   // The answer failed: why, in words for the user.
   | { type: "error"; message: string };
-
-// A file joined to a user message, as the UI gets it (docs/chat-attachments.md).
-export type ChatAttachment = {
-  id: string;
-  kind: "image" | "document";
-  mime: string;
-  name: string;
-  size: number;
-  width: number | null;
-  height: number | null;
-  pages: number | null;
-  destination: "conversation" | "project" | "library";
-  documentId: string | null;
-  url: string;
-};
 
 // A document excerpt given to the model, in the order of the "Extrait N" it was given as.
 export type ChatSource = {

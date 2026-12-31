@@ -4,7 +4,8 @@ import mammoth from "mammoth";
 import { extractText } from "unpdf";
 import type { AttachmentDestination, MessageAttachment, Prisma } from "@prisma/client";
 
-import type { ChatAttachment, Message, MessageFile } from "@/lib/ai/types";
+import type { Message, MessageFile } from "@/lib/ai/types";
+import type { ChatAttachment } from "@/types/chat";
 import type { DocumentFormat } from "@/lib/documents/format";
 import { importDocuments } from "@/lib/documents/import";
 import { deleteDocumentFile, getDocumentFilePath, storeDocumentFile } from "@/lib/documents/storage";

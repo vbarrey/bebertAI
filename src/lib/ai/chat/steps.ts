@@ -7,7 +7,7 @@ export const CHAT_STEPS = {
   SEARCHING: "Recherche",
   LISTING: "Liste des documents",
   READING: "Lecture",
-  VIEWING: "Fichier joint",
+  VIEWING: "Lecture d'un fichier joint",
 } as const;
 
 export type ChatStepKey = keyof typeof CHAT_STEPS;
