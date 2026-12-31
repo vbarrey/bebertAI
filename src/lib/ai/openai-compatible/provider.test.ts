@@ -51,7 +51,7 @@ describe("OpenAICompatibleProvider", () => {
     const format = { type: "object", properties: { contenu: { type: "string" } } };
 
     let answer = "";
-    for await (const chunk of provider("secret").chat({ modelName: "Qwen/Qwen3-4B", messages: [{ role: "user", content: "?" }], format, think: false })) {
+    for await (const chunk of provider("secret").chat({ modelName: "Qwen/Qwen3-4B", messages: [{ role: "user", content: "?" }], format, think: false, repeatPenalty: 1.2 })) {
       answer += chunk.content;
     }
 
@@ -60,12 +60,13 @@ describe("OpenAICompatibleProvider", () => {
     assert.deepEqual(requests[0]!.body!.response_format, { type: "json_schema", json_schema: { name: "answer", schema: format } });
     assert.deepEqual(requests[0]!.body!.chat_template_kwargs, { enable_thinking: false });
     assert.equal(requests[0]!.body!.stream, true);
+    assert.equal(requests[0]!.body!.repetition_penalty, 1.2);
   });
 
   it("sends the image in base64 and tells a cut answer", async () => {
     respond = (_, res) => json(res, 200, { choices: [{ message: { content: "Texte" }, finish_reason: "length" }] });
 
-    const reading = await provider().describeImage({ model: "zai-org/GLM-OCR", image: Buffer.from("jpeg"), mimeType: "image/jpeg", prompt: "Text Recognition:", maxTokens: 10 });
+    const reading = await provider().describeImage({ model: "zai-org/GLM-OCR", image: Buffer.from("jpeg"), mimeType: "image/jpeg", prompt: "Text Recognition:", maxTokens: 10, temperature: 0 });
 
     assert.deepEqual(reading, { text: "Texte", truncated: true });
     const [message] = requests[0]!.body!.messages as { content: unknown[] }[];
@@ -74,6 +75,15 @@ describe("OpenAICompatibleProvider", () => {
       { type: "text", text: "Text Recognition:" },
     ]);
     assert.equal(requests[0]!.body!.max_tokens, 10);
+    assert.equal(requests[0]!.body!.temperature, 0);
+  });
+
+  it("gives up a request when its signal aborts", async () => {
+    respond = () => {};
+    const controller = new AbortController();
+    const reading = provider().describeImage({ model: "m", image: Buffer.from("jpeg"), mimeType: "image/jpeg", prompt: "p", maxTokens: 1, temperature: 0, signal: controller.signal });
+    controller.abort();
+    await assert.rejects(reading, /Impossible de joindre/);
   });
 
   it("embeds in the input order", async () => {

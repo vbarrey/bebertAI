@@ -50,7 +50,7 @@ export class OpenAICompatibleProvider implements AIProviderClient, VisionClient 
   }
 
   async *chat(input: ChatRequestInput): AsyncGenerator<ChatChunk> {
-    const res = await this.send("/chat/completions", { ...completionBody(input, input.messages), stream: true });
+    const res = await this.send("/chat/completions", { ...completionBody(input, input.messages), stream: true }, input.signal);
     for await (const chunk of serverSentEvents<CompletionChunk>(res)) {
       const content = chunk.choices?.[0]?.delta?.content;
       if (content) yield { role: "assistant", content };
@@ -60,7 +60,9 @@ export class OpenAICompatibleProvider implements AIProviderClient, VisionClient 
   async describeImage(input: DescribeImageRequest): Promise<ImageDescription> {
     const image = { type: "image_url", image_url: { url: `data:${input.mimeType};base64,${input.image.toString("base64")}` } };
     const messages = [{ role: "user", content: [image, { type: "text", text: input.prompt }] }];
-    const res = await this.send("/chat/completions", completionBody({ modelName: input.model, maxTokens: input.maxTokens, format: input.format, think: false }, messages));
+    const res = await this.send("/chat/completions", completionBody({
+      modelName: input.model, maxTokens: input.maxTokens, temperature: input.temperature, format: input.format, think: false,
+    }, messages), input.signal);
     const [choice] = ((await res.json()) as Completion).choices;
     return { text: choice?.message.content ?? "", truncated: choice?.finish_reason === "length" };
   }
@@ -82,7 +84,7 @@ export class OpenAICompatibleProvider implements AIProviderClient, VisionClient 
   }
 
   // GET without body, POST with. A 429 is waited out, longer each time.
-  protected async send(path: string, body?: unknown): Promise<Response> {
+  protected async send(path: string, body?: unknown, signal?: AbortSignal): Promise<Response> {
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     if (this.config.apiKey) headers.Authorization = `Bearer ${this.config.apiKey}`;
 
@@ -90,8 +92,8 @@ export class OpenAICompatibleProvider implements AIProviderClient, VisionClient 
       let res: Response;
       try {
         res = await fetch(`${this.config.baseUrl}${path}`, body === undefined
-          ? { headers }
-          : { method: "POST", headers, body: JSON.stringify(body) });
+          ? { headers, signal }
+          : { method: "POST", headers, body: JSON.stringify(body), signal });
       } catch (error) {
         throw new OpenAICompatibleError(`Impossible de joindre ${this.label} (${this.config.baseUrl}).`, undefined, { cause: error });
       }
@@ -117,6 +119,8 @@ function completionBody(input: Omit<ChatRequestInput, "messages">, messages: Mes
     messages,
     temperature: input.temperature,
     max_tokens: input.maxTokens,
+    // vLLM's name for it; ignored by the servers without it.
+    ...(input.repeatPenalty && { repetition_penalty: input.repeatPenalty }),
     ...(input.format && { response_format: { type: "json_schema", json_schema: { name: "answer", schema: input.format } } }),
     // Qwen3 and the other thinking models served by vLLM: no thinking before the answer. Ignored by the others.
     ...(input.think === false && { chat_template_kwargs: { enable_thinking: false } }),
