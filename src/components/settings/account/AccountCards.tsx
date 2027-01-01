@@ -148,6 +148,67 @@ export function PasswordCard({ email }: { email: string }) {
   );
 }
 
+export function DeleteAccountCard({ email }: { email: string }) {
+  const router = useRouter();
+  const [error, setError] = useState<string>();
+  const [pending, setPending] = useState(false);
+
+  async function remove(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setPending(true);
+    const { error } = await authClient.deleteUser({ password: String(new FormData(event.currentTarget).get("password")) });
+
+    if (error) {
+      setPending(false);
+      setError(authErrorMessage(error));
+      return;
+    }
+
+    router.replace("/login");
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Supprimer mon compte</CardTitle>
+        <CardDescription>
+          Efface définitivement votre compte et toutes ses données : documents, sources, projets, conversations et
+          accès à Google Drive. Vos fichiers dans Google Drive ne sont pas touchés.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <AlertDialog onOpenChange={() => setError(undefined)}>
+          <AlertDialogTrigger asChild>
+            <Button variant="destructive">Supprimer mon compte</Button>
+          </AlertDialogTrigger>
+          <AlertDialogContent>
+            <form onSubmit={remove} className="flex flex-col gap-4">
+              <AlertDialogHeader>
+                <AlertDialogTitle>Supprimer définitivement votre compte ?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  Tous vos documents, sources, projets et conversations seront effacés. Cette action est irréversible.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <input type="email" autoComplete="username" value={email} readOnly hidden />
+              <Field>
+                <FieldLabel htmlFor="deletePassword">Mot de passe</FieldLabel>
+                <Input id="deletePassword" name="password" type="password" autoComplete="current-password" required />
+              </Field>
+              {error && <FieldError>{error}</FieldError>}
+              <AlertDialogFooter>
+                <AlertDialogCancel disabled={pending}>Annuler</AlertDialogCancel>
+                <Button type="submit" variant="destructive" disabled={pending}>
+                  {pending ? "Suppression…" : "Supprimer définitivement"}
+                </Button>
+              </AlertDialogFooter>
+            </form>
+          </AlertDialogContent>
+        </AlertDialog>
+      </CardContent>
+    </Card>
+  );
+}
+
 const THEMES = [
   { value: "light", label: "Clair", Icon: Sun },
   { value: "dark", label: "Sombre", Icon: Moon },

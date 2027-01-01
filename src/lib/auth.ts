@@ -7,6 +7,7 @@ import { APIError } from "better-auth/api";
 import { nextCookies } from "better-auth/next-js";
 import { admin } from "better-auth/plugins";
 
+import { deleteUserData, isLastAdmin } from "@/lib/account";
 import { sendEmail } from "@/lib/email";
 import { prisma } from "@/lib/prisma";
 import { env } from "@/lib/env";
@@ -30,6 +31,19 @@ export const auth = betterAuth({
         subject: "Réinitialisation de votre mot de passe",
         text: `Pour choisir un nouveau mot de passe, ouvrez ce lien (valable 1 heure) :\n${url}`,
       });
+    },
+  },
+
+  // From "Mon compte", with the password: everything the user owns is erased before the user row.
+  user: {
+    deleteUser: {
+      enabled: true,
+      beforeDelete: async (user) => {
+        if (await isLastAdmin(user.id)) {
+          throw new APIError("BAD_REQUEST", { code: "LAST_ADMIN", message: "The last admin cannot delete their account" });
+        }
+        await deleteUserData(user.id);
+      },
     },
   },
 

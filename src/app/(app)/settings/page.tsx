@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 
-import { AppearanceCard, GoogleDriveCard, PasswordCard, ProfileCard } from "@/components/settings/account/AccountCards";
+import { AppearanceCard, DeleteAccountCard, GoogleDriveCard, PasswordCard, ProfileCard } from "@/components/settings/account/AccountCards";
 import { requireUser } from "@/lib/session";
 
 export const metadata: Metadata = { title: "Mon compte" };
@@ -15,6 +15,7 @@ export default async function AccountPage() {
       <PasswordCard email={user.email} />
       <AppearanceCard />
       <GoogleDriveCard />
+      <DeleteAccountCard email={user.email} />
     </div>
   );
 }
