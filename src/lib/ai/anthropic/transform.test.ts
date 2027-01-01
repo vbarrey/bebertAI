@@ -69,8 +69,8 @@ describe("toAnthropicChatRequest", () => {
 });
 
 describe("Anthropic tool calling", () => {
-    const tools = [{ name: "rechercher", description: "Cherche", inputSchema: { type: "object", properties: { requete: { type: "string" } } } }];
-    const call = { id: "toolu_1", name: "rechercher", input: { requete: "contrat" } };
+    const tools = [{ name: "search", description: "Cherche", inputSchema: { type: "object", properties: { requete: { type: "string" } } } }];
+    const call = { id: "toolu_1", name: "search", input: { requete: "contrat" } };
 
     it("sends the calls in the assistant turn and the results in a user message", () => {
         const request = toAnthropicToolRequest({
@@ -86,11 +86,11 @@ describe("Anthropic tool calling", () => {
         });
 
         assert.equal(request.system, "S");
-        assert.deepEqual(request.tools, [{ name: "rechercher", description: "Cherche", input_schema: tools[0].inputSchema }]);
+        assert.deepEqual(request.tools, [{ name: "search", description: "Cherche", input_schema: tools[0].inputSchema }]);
         assert.deepEqual(request.tool_choice, { type: "none" });
         assert.deepEqual(request.messages, [
             { role: "user", content: "Q" },
-            { role: "assistant", content: [{ type: "tool_use", id: "toolu_1", name: "rechercher", input: { requete: "contrat" } }] },
+            { role: "assistant", content: [{ type: "tool_use", id: "toolu_1", name: "search", input: { requete: "contrat" } }] },
             { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_1", content: "rien", is_error: true }] },
         ]);
     });
@@ -98,7 +98,7 @@ describe("Anthropic tool calling", () => {
     it("without think, the same thinking settings as without tools; a previous turn sent back unchanged", () => {
         const written = [
             { type: "thinking", thinking: "…", signature: "sig" },
-            { type: "tool_use", id: "toolu_1", name: "rechercher", input: { requete: "contrat" } },
+            { type: "tool_use", id: "toolu_1", name: "search", input: { requete: "contrat" } },
         ];
         const request = (modelName: string, think = false) => toAnthropicToolRequest({
             modelName,
@@ -157,7 +157,7 @@ describe("Anthropic tool calling", () => {
         const content = [
             { type: "thinking", thinking: "", signature: "sig" },
             { type: "text", text: "Je cherche.", citations: null },
-            { type: "tool_use", id: "toolu_1", name: "rechercher", input: { requete: "contrat" } },
+            { type: "tool_use", id: "toolu_1", name: "search", input: { requete: "contrat" } },
         ];
         const { provider, requests } = fakeProvider({ stop_reason: "tool_use", content }, "Je cherche.");
 
@@ -181,7 +181,7 @@ describe("Anthropic tool calling", () => {
     });
 
     it("ends on max_tokens without the truncated calls", async () => {
-        const content = [{ type: "tool_use", id: "toolu_1", name: "rechercher", input: {} }];
+        const content = [{ type: "tool_use", id: "toolu_1", name: "search", input: {} }];
         const { provider } = fakeProvider({ stop_reason: "max_tokens", content });
 
         assert.deepEqual(await events(provider), [{ type: "done", stopReason: "max_tokens" }]);

@@ -10,12 +10,16 @@ import { documentFilter, documentScopeWhere, getConversationScope } from "@/lib/
 import { searchDocuments, type PipelineModel } from "@/lib/rag/retrieval/search";
 import { formatDocumentList, formatExcerpts } from "./prompt";
 import { viewAttachment } from "@/lib/attachments/attachments";
+import { BLOCK_LANGUAGE, parseBlock } from "@/lib/ai/blocks";
 
-// About 6 000 tokens of French text: what lire_document returns at most.
+// About 6 000 tokens of French text: what read_document returns at most.
 export const TOOL_RESULT_MAX_CHARS = 24_000;
 const PREVIEW_LENGTH = 300;
 const MAX_LISTED = 50;
 const MAX_QUERY_LENGTH = 500;
+const MAX_IMAGES = 12;
+// The image formats of Document.format (lib/documents/format.ts).
+const IMAGE_FORMATS = ["PNG", "JPEG"];
 
 /** Set by the server from the conversation, never from the model's input. */
 export type AgentContext = {
@@ -25,7 +29,7 @@ export type AgentContext = {
   parameters: PipelineParameters;
   // The conversation's small model; the pipeline's when unset.
   translationModel?: PipelineModel;
-  // What the conversation's model reads (VISION, DOCUMENTS), for voir_fichier.
+  // What the conversation's model reads (VISION, DOCUMENTS), for view_file.
   accepts?: { images: boolean; documents: boolean };
 };
 
@@ -79,22 +83,30 @@ const filters = {
 };
 
 const inputs = {
-  rechercher: z.object({
+  search: z.object({
     requete: z.string().min(1).max(MAX_QUERY_LENGTH).describe("Ce qu'il faut chercher, en langage courant."),
     ...filters,
   }),
-  lister_documents: z.object({
+  list_documents: z.object({
     nom: z.string().min(1).optional().describe("Partie du nom du document."),
     ...filters,
     tri: z.enum(["recent", "ancien", "nom"]).default("recent"),
     limite: z.number().int().min(1).max(MAX_LISTED).default(20),
   }),
-  lire_document: z.object({
+  read_document: z.object({
     id: z.string().min(1).describe("Identifiant du document, donné par les autres outils."),
     page: z.number().int().min(1).optional().describe("Lire à partir de cette page."),
     autourExtrait: z.number().int().min(1).optional().describe("Lire autour de cet extrait déjà donné (son numéro)."),
   }),
-  voir_fichier: z.object({
+  search_image: z.object({
+    requete: z.string().min(1).max(MAX_QUERY_LENGTH).describe("Les images à trouver, en langage courant."),
+    limite: z.number().int().min(1).max(MAX_IMAGES).default(8).describe("Nombre d'images au plus."),
+    projet: filters.projet,
+  }),
+  validate_block: z.object({
+    block: z.string().min(1).max(20_000).describe(`Le JSON du bloc, sans la clôture \`\`\`${BLOCK_LANGUAGE}.`),
+  }),
+  view_file: z.object({
     id: z.string().min(1).describe("Identifiant du fichier joint, donné par sa trace [Fichier joint : …, id …]."),
   }),
 };
@@ -102,10 +114,12 @@ const inputs = {
 type ToolName = keyof typeof inputs;
 
 const descriptions: Record<ToolName, string> = {
-  rechercher: "Recherche des extraits pertinents dans les documents de l'utilisateur. Renvoie des extraits numérotés à citer.",
-  lister_documents: "Liste les documents de l'utilisateur (identifiant, nom, format, date d'import, projets), filtrés et triés.",
-  lire_document: "Lit la suite d'un document, à partir d'une page ou autour d'un extrait déjà donné. Renvoie des extraits numérotés à citer.",
-  voir_fichier: "Montre à nouveau un fichier joint plus tôt dans cette conversation (image, PDF, DOCX, TXT).",
+  search: "Recherche des extraits pertinents dans les documents de l'utilisateur. Renvoie des extraits numérotés à citer.",
+  list_documents: "Liste les documents de l'utilisateur (identifiant, nom, format, date d'import, projets), filtrés et triés.",
+  read_document: "Lit la suite d'un document, à partir d'une page ou autour d'un extrait déjà donné. Renvoie des extraits numérotés à citer.",
+  search_image: "Cherche des images (photos, schémas, scans) parmi les documents de l'utilisateur, quand il veut voir des images plutôt qu'une réponse documentée. Renvoie pour chaque image son identifiant, son nom et une courte description ; rien n'est montré à l'utilisateur : affiche celles que tu retiens avec un bloc gallery.",
+  validate_block: "Vérifie un bloc de mise en page (gallery, timeline, documents, comparison) avant de l'écrire dans ta réponse : renvoie « ok » ou ses erreurs.",
+  view_file: "Montre à nouveau un fichier joint plus tôt dans cette conversation (image, PDF, DOCX, TXT).",
 };
 
 function jsonSchema(schema: z.ZodType): Record<string, unknown> {
@@ -121,7 +135,7 @@ export const AGENT_TOOLS: ToolDefinition[] = (Object.keys(inputs) as ToolName[])
 }));
 
 /** The documents of the conversation scope, narrowed by the model's filters (which can never widen it). */
-async function scopedWhere(context: AgentContext, filter: Partial<z.infer<typeof inputs.lister_documents>>): Promise<Prisma.DocumentWhereInput> {
+async function scopedWhere(context: AgentContext, filter: Partial<z.infer<typeof inputs.list_documents>>): Promise<Prisma.DocumentWhereInput> {
   const scope = await getConversationScope(context.conversationId);
   if (!scope || scope.userId !== context.userId) return { id: { in: [] } };
 
@@ -144,7 +158,7 @@ async function scopedWhere(context: AgentContext, filter: Partial<z.infer<typeof
   };
 }
 
-async function rechercher(input: z.infer<typeof inputs.rechercher>, context: AgentContext, sources: SourceRegistry, search: SearchDocuments): Promise<string> {
+async function searchTool(input: z.infer<typeof inputs.search>, context: AgentContext, sources: SourceRegistry, search: SearchDocuments): Promise<string> {
   const excerpts = await search({
     query: input.requete,
     documents: await documentFilter(context.userId, await scopedWhere(context, input)),
@@ -170,7 +184,39 @@ async function rechercher(input: z.infer<typeof inputs.rechercher>, context: Age
   return formatExcerpts(sources.add(kept));
 }
 
-async function listerDocuments(input: z.infer<typeof inputs.lister_documents>, context: AgentContext): Promise<string> {
+/** One image per document, the best scored first (the search sorts its excerpts), among the scope's shown images. */
+async function searchImages(input: z.infer<typeof inputs.search_image>, context: AgentContext, search: SearchDocuments): Promise<string> {
+  const where: Prisma.DocumentWhereInput = {
+    AND: [
+      await scopedWhere(context, { projet: input.projet }),
+      { format: { in: IMAGE_FORMATS } },
+      // Found without content by the vision model: never shown. Null: never classified.
+      { OR: [{ emptyContent: null }, { emptyContent: false }] },
+      // What /api/documents/[documentId] serves inline: a Drive file opens in Drive, not in an <img>.
+      { sourceType: "LOCAL", storagePath: { not: null } },
+    ],
+  };
+  const { retrieval } = context.parameters;
+  const excerpts = await search({
+    query: input.requete,
+    documents: await documentFilter(context.userId, where),
+    userId: context.userId,
+    // Several excerpts can come from one image: enough of them for the limit once deduplicated.
+    parameters: { ...context.parameters, retrieval: { ...retrieval, topK: Math.max(retrieval.topK, input.limite * 2) } },
+    translationModel: context.translationModel,
+  });
+
+  const best = new Map<string, Excerpt>();
+  for (const excerpt of excerpts) if (!best.has(excerpt.documentId)) best.set(excerpt.documentId, excerpt);
+  const found = [...best.values()].slice(0, input.limite);
+
+  if (found.length === 0) return "Aucune image trouvée.";
+
+  return formatDocumentList(found.map((excerpt) =>
+    `id: ${excerpt.documentId} | nom: ${excerpt.documentName} | description: ${excerptPreview(excerpt.text)}`));
+}
+
+async function listerDocuments(input: z.infer<typeof inputs.list_documents>, context: AgentContext): Promise<string> {
   const documents = await prisma.document.findMany({
     where: await scopedWhere(context, input),
     orderBy: input.tri === "nom" ? { displayName: "asc" } : { createdAt: input.tri === "recent" ? "desc" : "asc" },
@@ -196,7 +242,7 @@ async function listerDocuments(input: z.infer<typeof inputs.lister_documents>, c
   }));
 }
 
-async function lireDocument(input: z.infer<typeof inputs.lire_document>, context: AgentContext, sources: SourceRegistry): Promise<ToolResultBody> {
+async function lireDocument(input: z.infer<typeof inputs.read_document>, context: AgentContext, sources: SourceRegistry): Promise<ToolResultBody> {
   const document = await prisma.document.findFirst({
     where: { AND: [await scopedWhere(context, {}), { id: input.id }] },
     select: { id: true, displayName: true },
@@ -259,14 +305,15 @@ async function lireDocument(input: z.infer<typeof inputs.lire_document>, context
   return { content: formatExcerpts(sources.add([excerpt])) + (truncated ? `\n\nLa suite du document n'est pas affichée${next}.` : "") };
 }
 
-// label: the step shown for the call once done (voir_fichier: the file's name).
-type ToolResultBody = Omit<ToolResult, "callId"> & { label?: string };
+// label: the step shown for the call once done (view_file: the file's name).
+export type ToolOutcome = ToolResult & { label?: string };
+type ToolResultBody = Omit<ToolOutcome, "callId">;
 
 /**
  * Runs a tool asked by the model, in the conversation scope only. Never throws: a bad input, an unknown document or a
  * failure is answered to the model as an error, so it can carry on.
  */
-export async function runTool(call: ToolCall, context: AgentContext, sources: SourceRegistry, search: SearchDocuments = searchDocuments): Promise<ToolResult & { label?: string }> {
+export async function runTool(call: ToolCall, context: AgentContext, sources: SourceRegistry, search: SearchDocuments = searchDocuments): Promise<ToolOutcome> {
   const body = async (): Promise<ToolResultBody> => {
     if (!Object.hasOwn(inputs, call.name)) return { content: `Outil inconnu : ${call.name}.`, isError: true };
 
@@ -275,14 +322,20 @@ export async function runTool(call: ToolCall, context: AgentContext, sources: So
     if (!parsed.success) return { content: `Arguments invalides : ${z.prettifyError(parsed.error)}`, isError: true };
 
     switch (name) {
-      case "rechercher":
-        return { content: await rechercher(parsed.data as z.infer<typeof inputs.rechercher>, context, sources, search) };
-      case "lister_documents":
-        return { content: await listerDocuments(parsed.data as z.infer<typeof inputs.lister_documents>, context) };
-      case "lire_document":
-        return lireDocument(parsed.data as z.infer<typeof inputs.lire_document>, context, sources);
-      case "voir_fichier":
-        return viewAttachment((parsed.data as z.infer<typeof inputs.voir_fichier>).id, {
+      case "search":
+        return { content: await searchTool(parsed.data as z.infer<typeof inputs.search>, context, sources, search) };
+      case "list_documents":
+        return { content: await listerDocuments(parsed.data as z.infer<typeof inputs.list_documents>, context) };
+      case "read_document":
+        return lireDocument(parsed.data as z.infer<typeof inputs.read_document>, context, sources);
+      case "search_image":
+        return { content: await searchImages(parsed.data as z.infer<typeof inputs.search_image>, context, search) };
+      case "validate_block": {
+        const { errors } = parseBlock((parsed.data as z.infer<typeof inputs.validate_block>).block);
+        return { content: errors ? `Bloc invalide :\n${errors.map((error) => `- ${error}`).join("\n")}` : "ok" };
+      }
+      case "view_file":
+        return viewAttachment((parsed.data as z.infer<typeof inputs.view_file>).id, {
           conversationId: context.conversationId,
           userId: context.userId,
           accepts: context.accepts ?? { images: false, documents: false },

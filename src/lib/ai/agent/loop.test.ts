@@ -60,14 +60,14 @@ describe("agent loop", () => {
 
     assert.equal(client.requests.length, 1);
     assert.equal(client.requests[0]!.toolChoice, "auto");
-    assert.deepEqual(client.requests[0]!.tools.map((tool) => tool.name), ["rechercher", "lister_documents", "lire_document", "voir_fichier"]);
+    assert.deepEqual(client.requests[0]!.tools.map((tool) => tool.name), ["search", "list_documents", "read_document", "search_image", "validate_block", "view_file"]);
     assert.deepEqual(events, [{ type: "content", content: "Réponse [1]." }]);
     assert.equal(executed.length, 0);
   });
 
   it("resets the text before the steps, then sends the results back", async () => {
     const client = scriptedClient([
-      [{ type: "text", text: "Je cherche…" }, ...callsTurn(call("a", "rechercher", { requete: "contrat Dupont" }), call("b", "lire_document", { id: "d1" }))],
+      [{ type: "text", text: "Je cherche…" }, ...callsTurn(call("a", "search", { requete: "contrat Dupont" }), call("b", "read_document", { id: "d1" }))],
       answer("Voilà [2]."),
     ]);
     const { events } = await run(client);
@@ -80,7 +80,7 @@ describe("agent loop", () => {
 
     const second = client.requests[1]!;
     assert.deepEqual(second.messages.slice(1), [
-      { role: "assistant", content: "Je cherche…", toolCalls: [call("a", "rechercher", { requete: "contrat Dupont" }), call("b", "lire_document", { id: "d1" })] },
+      { role: "assistant", content: "Je cherche…", toolCalls: [call("a", "search", { requete: "contrat Dupont" }), call("b", "read_document", { id: "d1" })] },
       { role: "tool", results: [{ callId: "a", content: "extrait 1" }, { callId: "b", content: "extrait 2" }] },
     ]);
   });
@@ -88,20 +88,20 @@ describe("agent loop", () => {
   it("sends the provider data of the calls back intact with them", async () => {
     const providerData = { thinking: [{ type: "thinking", thinking: "…", signature: "sig" }] };
     const client = scriptedClient([
-      [{ type: "tool_calls", calls: [call("a", "lister_documents", {})], providerData }, { type: "done", stopReason: "tool_calls" }],
+      [{ type: "tool_calls", calls: [call("a", "list_documents", {})], providerData }, { type: "done", stopReason: "tool_calls" }],
       answer("ok"),
     ]);
     await run(client);
 
-    assert.deepEqual(client.requests[1]!.messages[1], { role: "assistant", content: "", toolCalls: [call("a", "lister_documents", {})], providerData });
+    assert.deepEqual(client.requests[1]!.messages[1], { role: "assistant", content: "", toolCalls: [call("a", "list_documents", {})], providerData });
   });
 
   it("stops offering tools after maxToolRounds and asks for a text answer", async () => {
     const client = scriptedClient([
-      callsTurn(call("1", "lister_documents", {})),
-      callsTurn(call("2", "lister_documents", {})),
+      callsTurn(call("1", "list_documents", {})),
+      callsTurn(call("2", "list_documents", {})),
       // Ignored: tools are off.
-      [{ type: "text", text: "Fin." }, ...callsTurn(call("3", "lister_documents", {}))],
+      [{ type: "text", text: "Fin." }, ...callsTurn(call("3", "list_documents", {}))],
     ]);
     const { executed, events } = await run(client, 2);
 
@@ -111,7 +111,7 @@ describe("agent loop", () => {
   });
 
   it("never more than 4 rounds whatever the setting", async () => {
-    const client = scriptedClient([...Array.from({ length: 4 }, (_, i) => callsTurn(call(`${i}`, "rechercher", { requete: "x" }))), answer("ok")]);
+    const client = scriptedClient([...Array.from({ length: 4 }, (_, i) => callsTurn(call(`${i}`, "search", { requete: "x" }))), answer("ok")]);
     await run(client, 10);
 
     assert.equal(client.requests.length, 5);
@@ -121,7 +121,7 @@ describe("agent loop", () => {
   it("cumulative sources with stable numbers after the first pass", async () => {
     const sources = new SourceRegistry();
     sources.add([excerpt("premier passage")]);
-    const client = scriptedClient([callsTurn(call("a", "rechercher", { requete: "x" })), callsTurn(call("a", "rechercher", { requete: "y" })), answer("ok")]);
+    const client = scriptedClient([callsTurn(call("a", "search", { requete: "x" })), callsTurn(call("a", "search", { requete: "y" })), answer("ok")]);
     const { events } = await run(client, 4, sources);
 
     const sent = events.filter((event) => event.type === "sources");
@@ -131,7 +131,7 @@ describe("agent loop", () => {
   });
 
   it("runs at most MAX_CALLS_PER_ROUND calls of a round, the others refused", async () => {
-    const calls = Array.from({ length: 7 }, (_, i) => call(`${i}`, "rechercher", { requete: "x" }));
+    const calls = Array.from({ length: 7 }, (_, i) => call(`${i}`, "search", { requete: "x" }));
     const client = scriptedClient([callsTurn(...calls), answer("ok")]);
     const { executed, events } = await run(client);
 
@@ -145,7 +145,7 @@ describe("agent loop", () => {
 
   it("stops running tools once the answer's result budget is spent", async () => {
     const big = { requete: "x", taille: MAX_RESULT_CHARS };
-    const client = scriptedClient([callsTurn(call("1", "rechercher", big)), callsTurn(call("2", "rechercher", big)), answer("ok")]);
+    const client = scriptedClient([callsTurn(call("1", "search", big)), callsTurn(call("2", "search", big)), answer("ok")]);
     const { executed } = await run(client);
 
     assert.deepEqual(executed.map((toolCall) => toolCall.id), ["1"]);
@@ -154,13 +154,13 @@ describe("agent loop", () => {
     assert.match(results[0]!.content, /Limite de lecture atteinte/);
   });
 
-  it("voir_fichier: its step names the file once seen, an image counts in the budget", async () => {
-    const client = scriptedClient([callsTurn(call("1", "voir_fichier", { id: "att_1" })), callsTurn(call("2", "rechercher", { requete: "x" })), answer("ok")]);
+  it("view_file: its step names the file once seen, an image counts in the budget", async () => {
+    const client = scriptedClient([callsTurn(call("1", "view_file", { id: "att_1" })), callsTurn(call("2", "search", { requete: "x" })), answer("ok")]);
     const events: AgentEvent[] = [];
     const image = { type: "image" as const, mimeType: "image/png" as const, data: "" };
     for await (const event of runAgentLoop({
       client, request: { modelName: "model", messages: [{ role: "user", content: "question" }] }, context, sources: new SourceRegistry(), maxToolRounds: 4,
-      execute: async (toolCall) => toolCall.name === "voir_fichier"
+      execute: async (toolCall) => toolCall.name === "view_file"
         ? { callId: toolCall.id, content: "x".repeat(MAX_RESULT_CHARS - FILE_RESULT_CHARS), files: [image], label: "A regardé photo.png" }
         : { callId: toolCall.id, content: "extrait" },
     })) events.push(event);
@@ -174,11 +174,21 @@ describe("agent loop", () => {
   });
 
   it("a long query is shortened in the step label", async () => {
-    const client = scriptedClient([callsTurn(call("1", "rechercher", { requete: "a".repeat(300) })), answer("ok")]);
+    const client = scriptedClient([callsTurn(call("1", "search", { requete: "a".repeat(300) })), answer("ok")]);
     const { events } = await run(client);
     const step = events.find((event) => event.type === "step");
 
     assert.ok(step && step.type === "step" && step.step.label.length < 100);
+  });
+
+  it("search_image and validate_block have their own steps", async () => {
+    const client = scriptedClient([callsTurn(call("1", "search_image", { requete: "chars" }), call("2", "validate_block", { block: "{}" })), answer("ok")]);
+    const { events } = await run(client);
+
+    assert.deepEqual(events.filter((event) => event.type === "step").map((event) => event.type === "step" && event.step), [
+      { key: "SEARCHING_IMAGES", label: "Recherche d'images « chars »" },
+      { key: "LAYOUT", label: "Mise en page" },
+    ]);
   });
 
   it("ToolsUnsupportedError comes out before any event: the caller falls back to the classic answer", async () => {
@@ -211,7 +221,7 @@ describe("agent loop limits and fallback", () => {
 
   it("counts the documents read only when the reading worked", async () => {
     const client = scriptedClient([
-      callsTurn(call("a", "lire_document", { id: "inconnu" }), call("b", "lire_document", { id: "d1" }), call("c", "lire_document", { id: "d1" })),
+      callsTurn(call("a", "read_document", { id: "inconnu" }), call("b", "read_document", { id: "d1" }), call("c", "read_document", { id: "d1" })),
       answer("ok"),
     ]);
     const events: AgentEvent[] = [];

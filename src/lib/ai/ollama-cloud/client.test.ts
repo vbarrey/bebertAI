@@ -79,7 +79,7 @@ describe("OllamaCloudClient", () => {
 
 describe("OllamaCloudProvider tool calling", () => {
     const provider = new OllamaCloudProvider("id", "Ollama", parseOllamaCloudConfig({ apiKey: "secret" }));
-    const tools = [{ name: "rechercher", description: "Cherche", inputSchema: { type: "object" } }];
+    const tools = [{ name: "search", description: "Cherche", inputSchema: { type: "object" } }];
 
     async function events(input: ToolChatRequest) {
         const all = [];
@@ -91,20 +91,20 @@ describe("OllamaCloudProvider tool calling", () => {
         const chunk = (message: object, done = false) =>
             JSON.stringify({ model: "m", created_at: "", message: { role: "assistant", content: "", ...message }, done, done_reason: done ? "stop" : undefined }) + "\n";
         const calls = fakeFetch([
-            chunk({ tool_calls: [{ id: "call_1", function: { name: "rechercher", arguments: { requete: "a" } } }] }),
-            chunk({ tool_calls: [{ function: { index: 1, name: "rechercher", arguments: { requete: "b" } } }] }),
+            chunk({ tool_calls: [{ id: "call_1", function: { name: "search", arguments: { requete: "a" } } }] }),
+            chunk({ tool_calls: [{ function: { index: 1, name: "search", arguments: { requete: "b" } } }] }),
             chunk({}, true),
         ]);
 
         const result = await events({ modelName: "m", tools, messages: [{ role: "user", content: "Q" }] });
 
         const request = JSON.parse(calls[0].init.body as string);
-        assert.deepEqual(request.tools, [{ type: "function", function: { name: "rechercher", description: "Cherche", parameters: { type: "object" } } }]);
+        assert.deepEqual(request.tools, [{ type: "function", function: { name: "search", description: "Cherche", parameters: { type: "object" } } }]);
         assert.equal(result.length, 2);
         assert.equal(result[0].type, "tool_calls");
         const toolCalls = result[0].type === "tool_calls" ? result[0].calls : [];
-        assert.deepEqual(toolCalls[0], { id: "call_1", name: "rechercher", input: { requete: "a" } });
-        assert.deepEqual({ ...toolCalls[1], id: "" }, { id: "", name: "rechercher", input: { requete: "b" } });
+        assert.deepEqual(toolCalls[0], { id: "call_1", name: "search", input: { requete: "a" } });
+        assert.deepEqual({ ...toolCalls[1], id: "" }, { id: "", name: "search", input: { requete: "b" } });
         assert.ok(toolCalls[1].id);
         assert.deepEqual(result[1], { type: "done", stopReason: "tool_calls" });
     });
@@ -123,7 +123,7 @@ describe("OllamaCloudProvider tool calling", () => {
             JSON.stringify({ model: "m", created_at: "", message: { role: "assistant", content: "", ...message }, done, done_reason: done ? "stop" : undefined }) + "\n";
         fakeFetch([
             chunk({ thinking: "Il faut " }),
-            chunk({ thinking: "chercher.", tool_calls: [{ id: "c1", function: { name: "rechercher", arguments: {} } }] }),
+            chunk({ thinking: "chercher.", tool_calls: [{ id: "c1", function: { name: "search", arguments: {} } }] }),
             chunk({}, true),
         ]);
 
@@ -134,7 +134,7 @@ describe("OllamaCloudProvider tool calling", () => {
         const request = toOllamaToolRequest({
             modelName: "m",
             tools,
-            messages: [{ role: "assistant", content: "", toolCalls: [{ id: "c1", name: "rechercher", input: {} }], providerData: "Il faut chercher." }],
+            messages: [{ role: "assistant", content: "", toolCalls: [{ id: "c1", name: "search", input: {} }], providerData: "Il faut chercher." }],
         });
         assert.equal(request.messages[0]!.thinking, "Il faut chercher.");
     });
@@ -156,7 +156,7 @@ describe("OllamaCloudProvider tool calling", () => {
             toolChoice: "none",
             messages: [
                 { role: "user", content: "Q" },
-                { role: "assistant", content: "", toolCalls: [{ id: "c1", name: "rechercher", input: { requete: "a" } }, { id: "c2", name: "lire_document", input: { id: "d" } }] },
+                { role: "assistant", content: "", toolCalls: [{ id: "c1", name: "search", input: { requete: "a" } }, { id: "c2", name: "read_document", input: { id: "d" } }] },
                 { role: "tool", results: [{ callId: "c1", content: "r1" }, { callId: "c2", content: "r2", isError: true }] },
             ],
         });
@@ -167,12 +167,12 @@ describe("OllamaCloudProvider tool calling", () => {
                 role: "assistant",
                 content: "",
                 tool_calls: [
-                    { function: { name: "rechercher", arguments: { requete: "a" } } },
-                    { function: { name: "lire_document", arguments: { id: "d" } } },
+                    { function: { name: "search", arguments: { requete: "a" } } },
+                    { function: { name: "read_document", arguments: { id: "d" } } },
                 ],
             },
-            { role: "tool", content: "r1", tool_name: "rechercher" },
-            { role: "tool", content: "r2", tool_name: "lire_document" },
+            { role: "tool", content: "r1", tool_name: "search" },
+            { role: "tool", content: "r2", tool_name: "read_document" },
         ]);
     });
 

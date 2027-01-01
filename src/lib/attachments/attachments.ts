@@ -112,7 +112,7 @@ export async function deleteWithAttachmentFiles(where: Prisma.MessageAttachmentW
 
 type AttachmentInfo = Pick<MessageAttachment, "id" | "kind" | "mime" | "name" | "width" | "height" | "pages">;
 
-/** What the model keeps of a file after its message: `voir_fichier` shows it again. */
+/** What the model keeps of a file after its message: `view_file` shows it again. */
 export function attachmentTrace(attachment: AttachmentInfo): string {
   const { kind, mime, width, height, pages } = attachment;
   const what = kind === "IMAGE"
@@ -161,7 +161,7 @@ export async function withAttachments(message: Message, attachments: MessageAtta
 }
 
 /**
- * voir_fichier: a file of this conversation's messages, of its owner only. A PDF goes as a file to a model reading
+ * view_file: a file of this conversation's messages, of its owner only. A PDF goes as a file to a model reading
  * documents, as text to the others.
  */
 export async function viewAttachment(

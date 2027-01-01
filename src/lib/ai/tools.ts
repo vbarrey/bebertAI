@@ -9,7 +9,7 @@ export type ToolDefinition = { name: string; description: string; inputSchema: R
 export type ToolCall = { id: string; name: string; input: Record<string, unknown> };
 
 /** What the app answers to a call; `isError` tells the model the call failed (bad input, unknown document). */
-/** `files`: what voir_fichier shows the model besides the text. */
+/** `files`: what view_file shows the model besides the text. */
 export type ToolResult = { callId: string; content: string; isError?: boolean; files?: MessageFile[] };
 
 export type ToolMessage =
