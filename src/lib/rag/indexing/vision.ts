@@ -22,6 +22,12 @@ export const VISION_PROMPT =
     "si l'image est vide). « transcription » : le texte lisible dans sa langue d'origine, sans inventer (chaîne vide " +
     `s'il n'y en a pas). « contenu » : ${EMPTY_DEFINITION}`;
 
+/** The vision prompt with what is known of the image: it helps to place the subject, never to fill the transcription. */
+export function visionPrompt(context: ImageContext): string {
+    return `${VISION_PROMPT}\n\nCe que l'on sait de l'image, pour situer son sujet dans la description seulement (rien n'en va dans la ` +
+        `transcription, rien n'en est dit que l'image ne montre ou que ces lignes ne disent) :\n${contextLines(context).join("\n")}`;
+}
+
 const CONTENT = { type: "string", enum: ["informatif", "vide"] };
 
 export const VISION_FORMAT = {
@@ -117,8 +123,25 @@ export async function retryWhileBusy<T>(call: () => Promise<T>, waits: readonly 
 
 export type ImageReading = ImageDescription & { empty: boolean };
 
-// What the description model of the "ocr" mode knows of the image besides its transcription.
+// What the reading knows of the image besides its pixels: given to the vision model, or to the description model.
 export type ImageContext = { name: string; folder: string | null; metadata: ImageMetadata };
+
+// Left by a download or an unzip in a folder's name ("… (Pzkpfw IV).zip.crdownload"): noise for the model.
+const ARCHIVE_SUFFIXES = /(?:\.(?:zip|rar|7z|tar|gz|tgz|crdownload|part|download))+$/i;
+
+/** The folder without the archive and download suffixes of its parts. */
+export function cleanFolder(folder: string): string {
+    return folder.split("/").map((part) => part.replace(ARCHIVE_SUFFIXES, "")).join("/");
+}
+
+/** The name, folder and metadata of the image, one per line. */
+export function contextLines({ name, folder, metadata }: ImageContext): string[] {
+    return [
+        `Fichier : ${name}`,
+        ...(folder ? [`Dossier : ${cleanFolder(folder)}`] : []),
+        ...metadata.map(([label, value]) => `${label} : ${value}`),
+    ];
+}
 
 export type DescribeImage = (vision: ExtractionParameters["vision"], image: Buffer, context: ImageContext) => Promise<ImageReading>;
 
@@ -179,9 +202,13 @@ async function visionProvider(model: { providerId: string; modelName: string }, 
     return provider;
 }
 
+// Archive scans go past sharp's default 268 Mpx limit. A JPEG is decoded already shrunk for the resize below
+// (shrink-on-load), so a larger limit does not cost its full size in memory.
+const MAX_INPUT_PIXELS = 1_000_000_000;
+
 // Turned upright from its EXIF orientation; a transparent PNG on white, not on the black of JPEG.
 function uprightJpeg(image: Buffer): Promise<Buffer> {
-    return sharp(image)
+    return sharp(image, { limitInputPixels: MAX_INPUT_PIXELS })
         .rotate()
         .flatten({ background: "#ffffff" })
         .resize({ width: MAX_SIDE, height: MAX_SIDE, fit: "inside", withoutEnlargement: true })
@@ -217,9 +244,7 @@ export async function readByOcr(
 
     const prompt = [
         OCR_DESCRIPTION_PROMPT,
-        `Fichier : ${context.name}`,
-        context.folder && `Dossier : ${context.folder}`,
-        ...context.metadata.map(([label, value]) => `${label} : ${value}`),
+        ...contextLines(context),
         `Transcription :\n${text.slice(0, DESCRIBED_CHARS) || "(aucun texte reconnu)"}`,
     ].filter(Boolean).join("\n\n");
 
@@ -275,7 +300,7 @@ export const describeImage: DescribeImage = async (vision, image, context) => {
     let description: ImageDescription;
     try {
         description = await retryWhileBusy(() => provider.describeImage({
-            model: vision.modelName, image: jpeg, mimeType: "image/jpeg", prompt: VISION_PROMPT, maxTokens: MAX_TOKENS,
+            model: vision.modelName, image: jpeg, mimeType: "image/jpeg", prompt: visionPrompt(context), maxTokens: MAX_TOKENS,
             format: VISION_FORMAT,
         }));
     } catch (error) {
