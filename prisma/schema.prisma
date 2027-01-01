@@ -200,7 +200,7 @@ model Message {
 // A file joined to a user message (docs/chat-attachments.md). Its file is under DOCUMENTS_STORAGE_PATH, named by the
 // server: deleted with its message by deleteAttachmentFiles (src/lib/attachments/attachments.ts).
 model MessageAttachment {
-  // "att_…": the model sees it in the trace and asks for it with voir_fichier.
+  // "att_…": the model sees it in the trace and asks for it with view_file.
   id          String         @id
   messageId   String
   message     Message        @relation(fields: [messageId], references: [id], onDelete: Cascade)

@@ -13,7 +13,7 @@ import { getSearchableDocuments } from "@/lib/rag/retrieval/document-scope";
 import { searchDocuments } from "@/lib/rag/retrieval/search";
 import { supportsToolCalling } from "@/lib/ai/tools";
 import { runAgentLoop, withClassicFallback } from "@/lib/ai/agent/loop";
-import { agentMessages } from "@/lib/ai/agent/prompt";
+import { agentMessages, BLOCK_INSTRUCTIONS } from "@/lib/ai/agent/prompt";
 import { SourceRegistry } from "@/lib/ai/agent/tools";
 import { withAttachments } from "@/lib/attachments/attachments";
 
@@ -114,7 +114,7 @@ export async function* generateAssistantResponse({
     for await (const chunk of generationProvider.chat({
       ...settings,
       messages: [
-        { role: "system", content: systemPrompt },
+        { role: "system", content: `${systemPrompt}\n\n${BLOCK_INSTRUCTIONS}` },
         ...messages.slice(0, -1),
         // The documentary context goes in the question it was retrieved for, as data, not as a system message.
         ...(question ? [{ ...question, content: withRagContext(question.content, ragContext) }] : []),
@@ -134,7 +134,7 @@ export async function* generateAssistantResponse({
     request: { ...settings, messages: agentMessages({ systemPrompt, history: messages, ragContext: buildRagContext(firstPass, { agent: true }) }) },
     context: {
       conversationId, userId, parameters, translationModel,
-      // For voir_fichier, when the conversation has files.
+      // For view_file, when the conversation has files.
       ...(history.some((msg) => msg.attachments.length > 0) && {
         accepts: {
           images: await modelHasCapability(generationModel, "VISION"),

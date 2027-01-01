@@ -1,20 +1,20 @@
 import { ToolsUnsupportedError, type ToolCall, type ToolCallingClient, type ToolChatRequest, type ToolMessage, type ToolResult } from "@/lib/ai/tools";
 import type { ChatSource, MessageFile } from "@/lib/ai/types";
-import { AGENT_TOOLS, runTool, type AgentContext, type SourceRegistry } from "./tools";
+import { AGENT_TOOLS, runTool, type AgentContext, type SourceRegistry, type ToolOutcome } from "./tools";
 
 export const MAX_TOOL_ROUNDS = 4;
 // Calls run per round, the others answered as refused: a model asking 30 reads at once does not get them.
 export const MAX_CALLS_PER_ROUND = 4;
 // Characters of tool results sent back over the whole answer, checked before each call.
 export const MAX_RESULT_CHARS = 60_000;
-// What an image, or a PDF page, shown by voir_fichier counts in MAX_RESULT_CHARS: about its tokens.
+// What an image, or a PDF page, shown by view_file counts in MAX_RESULT_CHARS: about its tokens.
 export const FILE_RESULT_CHARS = 6_000;
 const MAX_LABEL_QUERY = 80;
 
 // Same words as the classic answer cut by its limit (anthropic/provider.ts).
 export const EMPTY_ANSWER_MAX_TOKENS = "Réponse vide : la limite de tokens a été atteinte avant la réponse (réflexion du modèle ?). L'administrateur doit augmenter le nombre maximal de tokens (Administration > Pipeline).";
 
-export type AgentStep = { key: "SEARCHING" | "LISTING" | "READING" | "VIEWING"; label: string };
+export type AgentStep = { key: "SEARCHING" | "SEARCHING_IMAGES" | "LISTING" | "READING" | "LAYOUT" | "VIEWING"; label: string };
 
 // Same shapes as the chat stream events they become.
 export type AgentEvent =
@@ -31,12 +31,19 @@ const shorten = (text: string) => text.length > MAX_LABEL_QUERY ? `${text.slice(
 
 function stepOf(call: ToolCall, readDocuments: Set<string>): AgentStep {
   switch (call.name) {
-    case "rechercher":
+    case "search":
       return {
         key: "SEARCHING",
         label: typeof call.input.requete === "string" && call.input.requete.trim() ? `Recherche « ${shorten(call.input.requete.trim())} »` : "Recherche",
       };
-    case "lire_document": {
+    case "search_image":
+      return {
+        key: "SEARCHING_IMAGES",
+        label: typeof call.input.requete === "string" && call.input.requete.trim() ? `Recherche d'images « ${shorten(call.input.requete.trim())} »` : "Recherche d'images",
+      };
+    case "validate_block":
+      return { key: "LAYOUT", label: "Mise en page" };
+    case "read_document": {
       // The documents read so far, and this one unless it was read already.
       const count = readDocuments.size + (readDocuments.has(String(call.input.id)) ? 0 : 1);
       return { key: "READING", label: count === 1 ? "1 document lu" : `${count} documents lus` };
@@ -66,8 +73,8 @@ export async function* runAgentLoop({
   // Holds the first pass excerpts already.
   sources: SourceRegistry;
   maxToolRounds: number;
-  // label: the step of a voir_fichier call, known once it ran.
-  execute?: (call: ToolCall, context: AgentContext, sources: SourceRegistry) => Promise<ToolResult & { label?: string }>;
+  // label: the step of a view_file call, known once it ran.
+  execute?: (call: ToolCall, context: AgentContext, sources: SourceRegistry) => Promise<ToolOutcome>;
 }): AsyncGenerator<AgentEvent> {
   const messages: ToolMessage[] = [...request.messages];
   const rounds = Math.min(Math.max(maxToolRounds, 0), MAX_TOOL_ROUNDS);
@@ -113,7 +120,7 @@ export async function* runAgentLoop({
         continue;
       }
 
-      const viewing = call.name === "voir_fichier";
+      const viewing = call.name === "view_file";
       if (!viewing) yield { type: "step", step: stepOf(call, readDocuments) };
 
       const before = sources.excerpts.length;
@@ -121,7 +128,7 @@ export async function* runAgentLoop({
       if (viewing) yield { type: "step", step: { key: "VIEWING", label: label ?? "Fichier introuvable" } };
       resultChars += result.content.length + filesChars(result.files);
       results.push(result);
-      if (call.name === "lire_document" && !result.isError) readDocuments.add(String(call.input.id));
+      if (call.name === "read_document" && !result.isError) readDocuments.add(String(call.input.id));
       if (sources.excerpts.length > before) yield { type: "sources", sources: sources.sources() };
     }
 

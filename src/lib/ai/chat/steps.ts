@@ -5,9 +5,12 @@ export const CHAT_STEPS = {
   BUILDING_CONTEXT: "Création du contexte de réponse",
   THINKING: "Réflexion",
   SEARCHING: "Recherche",
+  SEARCHING_IMAGES: "Recherche d'images",
   LISTING: "Liste des documents",
   READING: "Lecture",
-  // voir_fichier, labelled « A regardé <nom> ».
+  // validate_block.
+  LAYOUT: "Mise en page",
+  // view_file, labelled « A regardé <nom> ».
   VIEWING: "Lecture d'un fichier joint",
 } as const;
 

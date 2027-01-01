@@ -115,7 +115,7 @@ export function MessageList({ messages, isStreaming, hasIndexedDocuments, onAskA
                       {/* Steps until the first words of the answer arrive. */}
                       {message.step && !message.content && message.status === MessageStatus.PENDING
                         ? <ChatProgress step={message.step} />
-                        : <AnswerMarkdown content={message.content} sources={message.sources} />}
+                        : <AnswerMarkdown content={message.content} sources={message.sources} streaming={message.status === MessageStatus.PENDING} />}
 
                       {message.status === MessageStatus.CANCELLED && (
                         <p className="text-sm italic text-muted-foreground">Réponse interrompue.</p>

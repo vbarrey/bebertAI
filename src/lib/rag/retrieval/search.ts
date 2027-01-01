@@ -19,7 +19,7 @@ export function defaultTranslationModel({ retrieval, generation }: PipelineParam
 
 /**
  * The hybrid search of the chat over the given documents, in the owner's collection: the first pass of every answer
- * and the agent's `rechercher` tool. Excerpts sorted from the most to the least relevant.
+ * and the agent's `search` tool. Excerpts sorted from the most to the least relevant.
  */
 export async function searchDocuments({
   query,

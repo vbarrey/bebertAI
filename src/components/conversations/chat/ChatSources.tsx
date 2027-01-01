@@ -9,6 +9,8 @@ import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/h
 import { Markdown, SafeLink } from "@/components/ui/markdown";
 import { citedSource, citedSources, linkCitations, stripDocumentFrames } from "@/lib/ai/chat/citations";
 import type { ChatSource } from "@/lib/ai/types";
+import { splitBlocks } from "@/lib/ai/blocks";
+import { ChatBlock, PendingBlock } from "./ChatBlocks";
 import { ChatBebert } from "./ChatProgress";
 
 const MAX_NAME_LENGTH = 28;
@@ -50,7 +52,15 @@ function SourceHoverCard({ source, number, children }: { source: ChatSource; num
  * The answer, its citations of sources ("[2]", "Extrait 3") linked to them: a numbered mark, or the cited words,
  * that opens the document and shows the excerpt on hover.
  */
-export function AnswerMarkdown({ content, sources = [] }: { content: string; sources?: ChatSource[] }) {
+export function AnswerMarkdown({ content, sources = [], streaming = false }: { content: string; sources?: ChatSource[]; streaming?: boolean }) {
+  // Its blocks (lib/ai/blocks.ts) between its Markdown parts.
+  return splitBlocks(content, { streaming }).map((segment, index) =>
+    segment.kind === "block" ? <ChatBlock key={index} block={segment.block} />
+    : segment.kind === "pending" ? <PendingBlock key={index} />
+    : <CitedMarkdown key={index} content={segment.text} sources={sources} />);
+}
+
+function CitedMarkdown({ content, sources }: { content: string; sources: ChatSource[] }) {
   return (
     <Markdown
       content={linkCitations(stripDocumentFrames(content), sources.length)}
@@ -100,7 +110,8 @@ export function ChatSources({ sources, content, done }: ChatSourcesProps) {
   const cited = citedSources(content, sources.length);
 
   if (cited.length === 0) {
-    return done && content ? (
+    // An answer laid out in blocks (a gallery…) cites nothing and needs no shrug.
+    return done && content && !splitBlocks(content).some((segment) => segment.kind === "block") ? (
       <p className="mt-3 flex items-center gap-1.5 text-sm text-muted-foreground">
         <ChatBebert expression="shrug" size={24} animated={false} className="shrink-0" />
         Aucune source citée

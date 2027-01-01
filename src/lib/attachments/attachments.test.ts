@@ -202,14 +202,14 @@ describe("attachments in the database", () => {
     assert.equal(earlier.content, `Résume\n[Fichier joint : devis.pdf, id ${rows[0]!.id}, document PDF, 2 pages]\n[Fichier joint : note.txt, id ${rows[1]!.id}, document texte]`);
   });
 
-  it("voir_fichier shows a file of this conversation only, to its owner only", async () => {
+  it("view_file shows a file of this conversation only, to its owner only", async () => {
     const messageId = await message(conversations.inProject);
     const [image] = await attachments.saveAttachments({
       messageId, userId: users.a, files: [await prepared("photo_atelier.png", await png(40, 30))], destination: "conversation", projectId,
     });
     const tools = await import("@/lib/ai/agent/tools");
     const view = (conversationId: string, userId: string, accepts = { images: true, documents: true }) =>
-      tools.runTool({ id: "call", name: "voir_fichier", input: { id: image!.id } }, { conversationId, userId, parameters: {} as never, accepts }, new tools.SourceRegistry());
+      tools.runTool({ id: "call", name: "view_file", input: { id: image!.id } }, { conversationId, userId, parameters: {} as never, accepts }, new tools.SourceRegistry());
 
     const shown = await view(conversations.inProject, users.a);
     assert.equal(shown.isError, undefined);
@@ -226,7 +226,7 @@ describe("attachments in the database", () => {
     // A PDF to a model without DOCUMENTS: its text.
     const pdfMessage = await message(conversations.inProject);
     const [pdf] = await attachments.saveAttachments({ messageId: pdfMessage, userId: users.a, files: [await prepared("devis.pdf", PDF)], destination: "conversation", projectId });
-    const asText = await tools.runTool({ id: "c", name: "voir_fichier", input: { id: pdf!.id } },
+    const asText = await tools.runTool({ id: "c", name: "view_file", input: { id: pdf!.id } },
       { conversationId: conversations.inProject, userId: users.a, parameters: {} as never, accepts: { images: true, documents: false } }, new tools.SourceRegistry());
     assert.equal(asText.files, undefined);
     assert.match(asText.content, /<document nom="devis.pdf">[\s\S]*Devis atelier/);
