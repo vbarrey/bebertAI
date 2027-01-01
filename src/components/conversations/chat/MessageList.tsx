@@ -196,7 +196,7 @@ function EmptyConversation({ hasIndexedDocuments }: { hasIndexedDocuments: boole
           <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
           <span>
             Aucun document n&apos;est indexé : les réponses ne pourront s&apos;appuyer sur aucune source.{" "}
-            <Link href="/documents" className="font-medium underline underline-offset-2">Importer des documents</Link>
+            <Link href="/knowledgebase" className="font-medium underline underline-offset-2">Importer des documents</Link>
           </span>
         </p>
       )}

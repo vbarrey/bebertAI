@@ -1,14 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import {
     HardDrive,
     PackageOpen,
     Plus,
 } from "lucide-react";
 import Image from "next/image";
-import { usePathname, useRouter } from "next/navigation";
-import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -27,13 +25,11 @@ import { Document } from "@prisma/client";
 type Props = {
     addDocuments: (documents: Document[]) => void;
     onIndexingStarted: (jobId: string) => void;
-    // Back from the Google consent screen: "connected" reopens the Drive import.
-    googleDriveResult?: string;
     // Imported for this project only.
     projectId?: string;
 }
 
-export function DocumentImportPopover({ addDocuments, onIndexingStarted, googleDriveResult, projectId }: Props) {
+export function DocumentImportPopover({ addDocuments, onIndexingStarted, projectId }: Props) {
     const [popoverOpen, setPopoverOpen] =
         useState(false);
 
@@ -44,33 +40,10 @@ export function DocumentImportPopover({ addDocuments, onIndexingStarted, googleD
         useState(false);
 
     const [driveImportOpen, setDriveImportOpen] =
-        useState(googleDriveResult === "connected");
+        useState(false);
 
     // Kept here, not in the dialogs: the import goes on once they are closed.
     const queue = useImportQueue({ addDocuments, onIndexingStarted, projectId });
-
-    const router = useRouter();
-    const pathname = usePathname();
-
-    // The result is shown once: dropped from the URL through the router (history.replaceState
-    // alone is undone by Next.js), so a reload does not show it again.
-    useEffect(() => {
-        if (!googleDriveResult) {
-            return;
-        }
-
-        router.replace(pathname, { scroll: false });
-
-        if (googleDriveResult !== "connected") {
-            // The id keeps a single toast when the effect runs twice in development.
-            toast.error(
-                googleDriveResult === "no-drive-access"
-                    ? "Connexion refusée : l'accès à vos fichiers Google Drive n'a pas été autorisé. Reconnectez-vous en cochant l'accès à vos fichiers sur l'écran de Google."
-                    : "La connexion à Google Drive a échoué.",
-                { id: "google-drive-connection", duration: 10_000 },
-            );
-        }
-    }, [googleDriveResult, pathname, router]);
 
     return (
         <>

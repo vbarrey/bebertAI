@@ -39,14 +39,27 @@ function escapeLike(text: string) {
   return text.replace(/[\\%_]/g, (character) => `\\${character}`);
 }
 
-function documentListWhere(userId: string, { search, status, location }: DocumentListQuery) {
+function documentListWhere(userId: string, { search, status, location, source, folder, pending }: DocumentListQuery) {
   const conditions = [Prisma.sql`"userId" = ${userId}`];
 
   if (search) conditions.push(Prisma.sql`"displayName" ILIKE ${`%${escapeLike(search)}%`} ESCAPE '\\'`);
   if (status === "EMPTY") conditions.push(Prisma.sql`"emptyContent" = true`);
+  else if (status === "ACTIVE") conditions.push(Prisma.sql`"indexingStatus" IN ('PENDING', 'PROCESSING')`);
   else if (status !== "ALL") conditions.push(Prisma.sql`"indexingStatus" = ${status}`);
   if (location === "LIBRARY") conditions.push(Prisma.sql`"ownerProjectId" IS NULL`);
   else if (location !== "ALL") conditions.push(Prisma.sql`"ownerProjectId" = ${location}`);
+
+  // As listKnowledgeSources splits them.
+  const fromChat = Prisma.sql`EXISTS (SELECT 1 FROM "MessageAttachment" WHERE "MessageAttachment"."documentId" = "Document"."id")`;
+  if (source === "MANUAL") conditions.push(Prisma.sql`"sourceId" IS NULL AND NOT ${fromChat}`);
+  else if (source === "CONVERSATIONS") conditions.push(Prisma.sql`"sourceId" IS NULL AND ${fromChat}`);
+  else if (source !== "ALL") conditions.push(Prisma.sql`"sourceId" = ${source}`);
+  if (folder) conditions.push(Prisma.sql`("sourcePath" = ${folder} OR "sourcePath" LIKE ${`${escapeLike(folder)}/%`} ESCAPE '\\')`);
+  if (pending) {
+    conditions.push(Prisma.sql`"id" IN (
+      SELECT jsonb_array_elements_text("pendingRemoval"->'pending') FROM "KnowledgeSource"
+      WHERE "KnowledgeSource"."id" = "Document"."sourceId" AND "KnowledgeSource"."userId" = ${userId})`);
+  }
 
   return Prisma.join(conditions, " AND ");
 }

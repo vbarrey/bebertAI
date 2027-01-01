@@ -3,6 +3,7 @@ import { IndexingStatus, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { sourceFolder } from "@/lib/documents/import";
 
+import { RECONNECT_DRIVE } from "@/lib/knowledge/status";
 import type { PendingRemoval, SyncReport } from "@/lib/knowledge/sync";
 
 export type KnowledgeSourceCounts = {
@@ -77,7 +78,12 @@ function present<T extends Prisma.KnowledgeSourceGetPayload<{ select: typeof SOU
  * hand, no source) and "Depuis les conversations" (documents created from a chat attachment, no source).
  */
 export async function listKnowledgeSources(userId: string) {
-    const sources = await prisma.knowledgeSource.findMany({ where: { userId }, select: SOURCE_SELECT, orderBy: { name: "asc" } });
+    const sources = await prisma.knowledgeSource.findMany({
+        where: { userId },
+        // The folders: its root and subfolders, those of a nested source included.
+        select: { ...SOURCE_SELECT, _count: { select: { folders: true } } },
+        orderBy: { name: "asc" },
+    });
 
     const [statuses, empty, manual, conversations] = await Promise.all([
         prisma.document.groupBy({ by: ["sourceId", "indexingStatus"], where: { userId, sourceId: { not: null } }, _count: true }),
@@ -94,10 +100,26 @@ export async function listKnowledgeSources(userId: string) {
     }
 
     return {
-        sources: sources.map((source) => ({ ...present(source), counts: counts.get(source.id)! })),
+        sources: sources.map(({ _count, ...source }) => ({
+            ...present(source),
+            subfolderCount: Math.max(_count.folders - 1, 0),
+            counts: counts.get(source.id)!,
+        })),
         manual,
         conversations,
     };
+}
+
+export type ComputedSourceKind = "manual" | "conversations";
+
+/** The counts of a computed source, as listKnowledgeSources gives them. */
+export function getComputedSourceCounts(userId: string, kind: ComputedSourceKind) {
+    return countsOf({ userId, sourceId: null, attachments: kind === "manual" ? { none: {} } : { some: {} } });
+}
+
+/** Whether a synced source of the user waits for Google Drive to be connected again: the sidebar's red dot. */
+export async function needsDriveReconnect(userId: string): Promise<boolean> {
+    return (await prisma.knowledgeSource.count({ where: { userId, syncEnabled: true, syncError: RECONNECT_DRIVE } })) > 0;
 }
 
 /**
@@ -123,10 +145,14 @@ export async function getKnowledgeSource(userId: string, sourceId: string) {
         counts,
         folders: source.folders
             .sort((a, b) => a.path.split("/").length - b.path.split("/").length || a.path.localeCompare(b.path))
-            .map((folder) => ({
-                ...folder,
+            .map((folder) => {
                 // The documents' sourcePath, as the sync computes it (documentSourcePath).
-                documentCount: documentsByPath.get(sourceFolder([source.name, folder.path, "_"].filter(Boolean).join("/"))) ?? 0,
-            })),
+                const sourcePath = sourceFolder([source.name, folder.path, "_"].filter(Boolean).join("/"));
+                return { ...folder, sourcePath, documentCount: documentsByPath.get(sourcePath) ?? 0 };
+            }),
     };
 }
+
+export type KnowledgeSources = Awaited<ReturnType<typeof listKnowledgeSources>>;
+export type KnowledgeSourceSummary = KnowledgeSources["sources"][number];
+export type KnowledgeSourceDetail = NonNullable<Awaited<ReturnType<typeof getKnowledgeSource>>>;

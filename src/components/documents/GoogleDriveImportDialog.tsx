@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { ChevronRight, FileIcon, Folder, Search } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -16,23 +16,13 @@ import {
 } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
 
-import type { DriveFolderPage, DriveItem } from "@/lib/google-drive/client";
+import type { DriveItem } from "@/lib/google-drive/client";
 import { formatSize } from "@/lib/documents/import-queue";
 import { cn } from "@/lib/utils";
 
 import { ImportOptions, ImportQueuePanel } from "./ImportQueuePanel";
 import type { ImportQueue } from "./useImportQueue";
-
-type Connection =
-  | { connected: false }
-  | { connected: true; email: string };
-
-// A folder, or the results of a search when `search` is set (always the first step then).
-type FolderStep = {
-  id: string;
-  name: string;
-  search?: string;
-};
+import { DRIVE_VIEWS, NotConnectedError, useDriveBrowser, type DriveBrowser } from "./useDriveBrowser";
 
 type Props = {
   open: boolean;
@@ -45,53 +35,13 @@ type DriveFile = DriveItem & { relativePath?: string };
 // The files under a picked folder, "loading" while they are listed.
 type FolderFiles = "loading" | DriveFile[];
 
-const ROOT: FolderStep = { id: "root", name: "Mon Drive" };
-const SHARED: FolderStep = { id: "sharedWithMe", name: "Partagés avec moi" };
-
-// Delay after the last key before the search runs.
-const SEARCH_DELAY_MS = 300;
-
-class NotConnectedError extends Error { }
-
-async function fetchFolder(step: FolderStep, pageToken?: string): Promise<DriveFolderPage> {
-  const params = new URLSearchParams(step.search ? { search: step.search } : { folderId: step.id });
-
-  if (pageToken) {
-    params.set("pageToken", pageToken);
-  }
-
-  const response = await fetch(`/api/google-drive/files?${params}`);
-  const data = await response.json();
-
-  if (response.status === 401) {
-    throw new NotConnectedError();
-  }
-
-  if (!response.ok) {
-    throw new Error(data.error ?? "Impossible de lister le dossier.");
-  }
-
-  return data;
-}
-
 function plural(count: number) {
   return count !== 1 ? "s" : "";
 }
 
 export function GoogleDriveImportDialog({ open, onOpenChange, queue }: Props) {
-  // Undefined while the status loads.
-  const [connection, setConnection] = useState<Connection>();
-
-  const [path, setPath] = useState<FolderStep[]>([ROOT]);
-  const [items, setItems] = useState<DriveItem[]>([]);
-  const [nextPageToken, setNextPageToken] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const [searchText, setSearchText] = useState("");
-  const searchTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  // Only the answer to the latest request is shown: an older search may answer last.
-  const latestRequest = useRef(0);
+  const browser = useDriveBrowser(open);
+  const { connection, setConnection, path, items, nextPageToken, loading, error, setError, loadFolder } = browser;
 
   // Kept while browsing: files and folders can be picked in several folders.
   const [selected, setSelected] = useState<Map<string, DriveItem>>(new Map());
@@ -99,90 +49,11 @@ export function GoogleDriveImportDialog({ open, onOpenChange, queue }: Props) {
   // Listed when a folder is picked: its size, then the files of the import.
   const [folderFiles, setFolderFiles] = useState<Map<string, FolderFiles>>(new Map());
 
-  async function loadFolder(nextPath: FolderStep[], pageToken?: string) {
-    const request = ++latestRequest.current;
-
-    setLoading(true);
-    setError(null);
-
-    try {
-      const page = await fetchFolder(nextPath[nextPath.length - 1], pageToken);
-
-      if (request !== latestRequest.current) {
-        return;
-      }
-
-      setPath(nextPath);
-      setItems((current) => (pageToken ? [...current, ...page.items] : page.items));
-      setNextPageToken(page.nextPageToken);
-    } catch (error) {
-      if (error instanceof NotConnectedError) {
-        setConnection({ connected: false });
-      } else {
-        setError(error instanceof Error ? error.message : "Une erreur est survenue.");
-      }
-    } finally {
-      if (request === latestRequest.current) {
-        setLoading(false);
-      }
-    }
-  }
-
-  function handleSearchChange(value: string) {
-    const text = value.trim();
-
-    setSearchText(value);
-    clearTimeout(searchTimer.current);
-
-    searchTimer.current = setTimeout(
-      () => loadFolder(text ? [{ id: "search", name: `Résultats pour « ${text} »`, search: text }] : [ROOT]),
-      SEARCH_DELAY_MS,
-    );
-  }
-
-  function openView(view: FolderStep) {
-    clearTimeout(searchTimer.current);
-    setSearchText("");
-    loadFolder([view]);
-  }
-
-  useEffect(() => {
-    if (!open) {
-      return;
-    }
-
-    (async () => {
-      try {
-        const response = await fetch("/api/google-drive");
-        const data = await response.json();
-
-        if (!response.ok) {
-          throw new Error(data.error);
-        }
-
-        setConnection(data);
-
-        if (data.connected) {
-          await loadFolder([ROOT]);
-        }
-      } catch (error) {
-        setConnection({ connected: false });
-        setError(error instanceof Error ? error.message : "Une erreur est survenue.");
-      }
-    })();
-  }, [open]);
-
   function handleOpenChange(value: boolean) {
     onOpenChange(value);
 
     if (!value) {
-      setConnection(undefined);
-      clearTimeout(searchTimer.current);
-      setSearchText("");
-      setPath([ROOT]);
-      setItems([]);
-      setNextPageToken(null);
-      setError(null);
+      browser.reset();
       setSelected(new Map());
       setFolderFiles(new Map());
     }
@@ -250,18 +121,9 @@ export function GoogleDriveImportDialog({ open, onOpenChange, queue }: Props) {
   }
 
   async function disconnect() {
-    const response = await fetch("/api/google-drive", { method: "DELETE" });
-
-    if (!response.ok) {
-      setError("Impossible de déconnecter Google Drive.");
-      return;
+    if (await browser.disconnect()) {
+      setSelected(new Map());
     }
-
-    setConnection({ connected: false });
-    setSearchText("");
-    setPath([ROOT]);
-    setItems([]);
-    setSelected(new Map());
   }
 
   function toggle(item: DriveItem, checked: boolean) {
@@ -356,50 +218,7 @@ export function GoogleDriveImportDialog({ open, onOpenChange, queue }: Props) {
                 </Button>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                {[ROOT, SHARED].map((view) => (
-                  <Button
-                    key={view.id}
-                    variant={path[0].id === view.id ? "secondary" : "ghost"}
-                    size="sm"
-                    disabled={loading && path[0].id === view.id}
-                    onClick={() => openView(view)}
-                  >
-                    {view.name}
-                  </Button>
-                ))}
-
-                <div className="relative min-w-48 flex-1">
-                  <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-
-                  <Input
-                    type="search"
-                    aria-label="Rechercher dans Google Drive"
-                    placeholder="Rechercher un fichier ou un dossier"
-                    className="pl-8"
-                    value={searchText}
-                    onChange={(event) => handleSearchChange(event.target.value)}
-                  />
-                </div>
-              </div>
-
-              <nav aria-label="Dossier courant" className="flex min-w-0 flex-wrap items-center gap-1 text-sm">
-                {path.map((step, index) => (
-                  <span key={step.id} className="flex items-center gap-1">
-                    {index > 0 && <ChevronRight className="size-3 text-muted-foreground" />}
-
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="h-7 px-2"
-                      disabled={loading || index === path.length - 1}
-                      onClick={() => loadFolder(path.slice(0, index + 1))}
-                    >
-                      {step.name}
-                    </Button>
-                  </span>
-                ))}
-              </nav>
+              <DriveBrowserNav browser={browser} />
 
               <div className="min-w-0 max-h-[50vh] space-y-1 overflow-y-auto">
                 {items.map((item) => {
@@ -512,5 +331,60 @@ export function GoogleDriveImportDialog({ open, onOpenChange, queue }: Props) {
         {queueShown && <ImportQueuePanel queue={queue} />}
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** The places of Drive, its search and the path of the folder shown. */
+export function DriveBrowserNav({ browser }: { browser: DriveBrowser }) {
+  const { path, loading, searchText, loadFolder, handleSearchChange, openView } = browser;
+
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-2">
+        {DRIVE_VIEWS.map((view) => (
+          <Button
+            key={view.id}
+            variant={path[0].id === view.id ? "secondary" : "ghost"}
+            size="sm"
+            aria-pressed={path[0].id === view.id}
+            disabled={loading && path[0].id === view.id}
+            onClick={() => openView(view)}
+          >
+            {view.name}
+          </Button>
+        ))}
+
+        <div className="relative min-w-48 flex-1">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+
+          <Input
+            type="search"
+            aria-label="Rechercher dans Google Drive"
+            placeholder="Rechercher un fichier ou un dossier"
+            className="pl-8"
+            value={searchText}
+            onChange={(event) => handleSearchChange(event.target.value)}
+          />
+        </div>
+      </div>
+
+      <nav aria-label="Dossier courant" className="flex min-w-0 flex-wrap items-center gap-1 text-sm">
+        {path.map((step, index) => (
+          <span key={step.id} className="flex items-center gap-1">
+            {index > 0 && <ChevronRight className="size-3 text-muted-foreground" />}
+
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-7 px-2"
+              disabled={loading || index === path.length - 1}
+              onClick={() => loadFolder(path.slice(0, index + 1))}
+            >
+              {step.name}
+            </Button>
+          </span>
+        ))}
+      </nav>
+    </>
   );
 }

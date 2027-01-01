@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { motion, cubicBezier } from "motion/react";
-import { ChevronsLeft, Files, FolderPlus, LogOut, Shield, SquarePen, UserRound } from "lucide-react";
+import { ChevronsLeft, Database, FolderPlus, LogOut, Shield, SquarePen, UserRound } from "lucide-react";
 
 import { createConversation } from "@/lib/mutations/conversation";
 import { createProject } from "@/lib/mutations/projects";
@@ -84,8 +84,15 @@ export function MainSidebar({ tree, user }: MainSidebarProps) {
           </form>
 
           <div className="mt-auto flex flex-col items-center gap-1">
-            <Button variant="ghost" size="icon" asChild className={cn(pathname.startsWith("/documents") && "bg-accent")}>
-              <Link href="/documents" aria-label="Documents" title="Documents"><Files /></Link>
+            <Button variant="ghost" size="icon" asChild className={cn("relative", pathname.startsWith("/knowledgebase") && "bg-accent")}>
+              <Link
+                href="/knowledgebase"
+                aria-label={tree.driveReconnect ? "Base de connaissance (problème de synchronisation)" : "Base de connaissance"}
+                title="Base de connaissance"
+              >
+                <Database />
+                {tree.driveReconnect && <span aria-hidden className="absolute top-1.5 right-1.5 size-2 rounded-full bg-destructive" />}
+              </Link>
             </Button>
 
             {user.role === "admin" && (

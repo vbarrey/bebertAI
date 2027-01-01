@@ -15,10 +15,17 @@ export type DocumentSortColumn = (typeof documentSortColumns)[number];
 
 export const documentListQuerySchema = z.object({
   search: z.string().trim().max(200).default(""),
-  // "EMPTY": the pages without content (Document.emptyContent), whatever their status.
-  status: z.union([z.literal("ALL"), z.literal("EMPTY"), z.enum(IndexingStatus)]).default("ALL"),
+  // "EMPTY": the pages without content (Document.emptyContent), whatever their status. "ACTIVE": waiting or being
+  // indexed.
+  status: z.union([z.literal("ALL"), z.literal("EMPTY"), z.literal("ACTIVE"), z.enum(IndexingStatus)]).default("ALL"),
   // "LIBRARY", or the id of the project the documents were imported for.
   location: z.string().min(1).max(100).default("ALL"),
+  // The knowledge source: "MANUAL" (added by hand), "CONVERSATIONS" (from a chat), or a KnowledgeSource id.
+  source: z.string().min(1).max(100).default("ALL"),
+  // A folder of the source: its documents' sourcePath, the subfolders' included. Empty: the whole source.
+  folder: z.string().max(1000).default(""),
+  // Only the documents a safety stop of the source holds for removal.
+  pending: z.stringbool().default(false),
   // The newest first, as long as no column is sorted.
   sort: z.enum(documentSortColumns).default("createdAt"),
   order: z.enum(["asc", "desc"]).default("desc"),

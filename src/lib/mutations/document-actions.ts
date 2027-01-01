@@ -55,7 +55,7 @@ async function runOnEach<T>(
     results.push({ documentId, ...(await run(documentId)) });
   }
 
-  revalidatePath("/documents");
+  revalidatePath("/knowledgebase", "layout");
   revalidatePath("/projects/[projectId]", "page");
 
   return results;

@@ -43,8 +43,9 @@ import {
     type SyncReport,
 } from "./sync";
 
-export const RECONNECT_DRIVE = "Reconnectez Google Drive";
-export const FOLDER_GONE = "Dossier introuvable ou partage retiré";
+import { FOLDER_GONE, RECONNECT_DRIVE } from "./status";
+
+export { FOLDER_GONE, RECONNECT_DRIVE };
 const SYNC_FAILED = "La synchronisation a échoué, elle sera retentée.";
 
 /** A refusal for the user, in French: returned by the actions as it is. */

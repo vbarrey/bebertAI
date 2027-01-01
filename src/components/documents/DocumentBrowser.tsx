@@ -10,51 +10,27 @@ import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@
 import { DocumentBulkActions } from "@/components/documents/DocumentBulkActions";
 import { DocumentTable } from "@/components/documents/DocumentTable";
 import { useDocumentList } from "@/components/documents/useDocumentList";
-import { ListChecks, Upload } from "lucide-react";
+import { ListChecks } from "lucide-react";
 import { toast } from "sonner";
 import { AnimatePresence, motion } from "motion/react";
 import { IndexingStatus, JobStatus } from "@prisma/client";
-import { DocumentImportPopover } from "./DocumentPopover";
 import { ExportDialog } from "./ExportDialog";
 import type { IndexingSteps } from "@/lib/queue/types";
 import { defaultDocumentListQuery, type DocumentListQuery, type DocumentSortColumn } from "@/lib/documents/list-query";
-import type { DocumentRow, DocumentStats, DocumentsPage } from "@/lib/queries/document";
+import type { DocumentRow, DocumentsPage } from "@/lib/queries/document";
 
-const toIndexingStatus = (status: string): IndexingStatus | "ALL" | "EMPTY" => {
-    switch (status) {
-        case "EMPTY":
-            return "EMPTY";
-        case "PROCESSED":
-            return IndexingStatus.PROCESSED;
-        case "PENDING":
-            return IndexingStatus.PENDING;
-        case "PROCESSING":
-            return IndexingStatus.PROCESSING;
-        case "FAILED":
-            return IndexingStatus.FAILED;
-        case "CANCELLED":
-            return IndexingStatus.CANCELLED;
-        case "NEEDREINDEX":
-            return IndexingStatus.NEEDREINDEX;
-        case "ALL":
-            return "ALL";
-        default: // case "UNPLANNED":
-            return IndexingStatus.UNPLANNED;
-    }
+export type StatusFilter = DocumentListQuery["status"];
+
+/** The state filters of the knowledge base, with their counts. */
+export function knowledgeStatusOptions(counts: { documents: number; indexed: number; inProgress: number; failed: number; empty: number }) {
+    return [
+        { label: "Tous", value: "ALL", count: counts.documents },
+        { label: "Indexés", value: IndexingStatus.PROCESSED, count: counts.indexed },
+        { label: "En attente", value: "ACTIVE", count: counts.inProgress },
+        { label: "Échecs", value: IndexingStatus.FAILED, count: counts.failed },
+        { label: "Pages vides", value: "EMPTY", count: counts.empty },
+    ] satisfies { label: string; value: StatusFilter; count: number }[];
 }
-
-// ----- Helpers -----
-const statusOptions = [
-    { label: "Tous", value: "ALL" },
-    { label: "Indexé", value: IndexingStatus.PROCESSED },
-    { label: "En attente", value: IndexingStatus.PENDING },
-    { label: "En cours", value: IndexingStatus.PROCESSING },
-    { label: "Erreur", value: IndexingStatus.FAILED },
-    { label: "Annulé", value: IndexingStatus.CANCELLED },
-    { label: "À réindexer", value: IndexingStatus.NEEDREINDEX },
-    { label: "Jamais indexé", value: IndexingStatus.UNPLANNED },
-    { label: "Sans contenu exploitable", value: "EMPTY" },
-];
 
 const jobStatusToIndexingStatus: Partial<Record<JobStatus, IndexingStatus>> = {
     QUEUED: IndexingStatus.PENDING,
@@ -73,13 +49,21 @@ const SEARCH_DELAY_MS = 300;
 type LocationFilter = "ALL" | "LIBRARY" | string;
 
 type Props = {
-    // The first slice of the documents, in the default sort and without filter: the page then loads the next ones.
-    initialPage: DocumentsPage
-    // Rendered by the server again after each document action and import: the page then loads its documents again.
-    stats: DocumentStats
-    googleDriveResult?: string
+    // Always applied: the source, its folder, the documents a safety stop holds.
+    scope?: Partial<Pick<DocumentListQuery, "source" | "folder" | "pending">>
+    // Typed elsewhere (the page's header): no search field here.
+    search?: string
+    searchPlaceholder?: string
+    statusOptions: { label: string; value: StatusFilter; count: number }[]
+    // The projects that have their own documents, for the location filter: none, no filter.
+    ownerProjects?: { id: string; name: string }[]
     // The user's projects, to export one.
     projects: { id: string; name: string }[]
+    // The first slice, in the default sort and without filter; loaded by the browser when absent.
+    initialPage?: DocumentsPage
+    // Changes each time the server renders the page again (an action, an import, the end of an indexing): the
+    // documents are loaded again.
+    version: unknown
 }
 
 // What the indexing events tell before the documents are loaded again. Settled: the job is over, the status final;
@@ -92,15 +76,20 @@ function without<T>(record: Record<string, T>, key: string): Record<string, T> {
     return next;
 }
 
-// ----- Page ----
-export function DocumentsDisplay({ initialPage, stats, googleDriveResult, projects }: Props) {
+/**
+ * The documents table with its state filters, search, selection and bulk actions, following the indexing of the
+ * documents shown.
+ */
+export function DocumentBrowser({
+    scope, search: externalSearch, searchPlaceholder = "Rechercher par nom", statusOptions, ownerProjects = [], projects, initialPage, version,
+}: Props) {
     const [exportOpen, setExportOpen] = useState(false);
     // The documents picked for the export; null: chosen in the dialog.
     const [exportIds, setExportIds] = useState<string[] | null>(null);
     const router = useRouter();
     const [searchInput, setSearchInput] = useState("");
     const [search, setSearch] = useState("");
-    const [statusFilter, setStatusFilter] = useState<"ALL" | "EMPTY" | IndexingStatus>("ALL");
+    const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL");
     const [locationFilter, setLocationFilter] = useState<LocationFilter>("ALL");
     const [sort, setSort] = useState<Pick<DocumentListQuery, "sort" | "order">>({
         sort: defaultDocumentListQuery.sort,
@@ -109,7 +98,22 @@ export function DocumentsDisplay({ initialPage, stats, googleDriveResult, projec
     const [selectionMode, setSelectionMode] = useState(false);
     const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
 
-    const list = useDocumentList({ search, status: statusFilter, location: locationFilter, ...sort }, initialPage);
+    // Another folder or search from the page: the documents selected may no longer show.
+    const scopeKey = JSON.stringify([scope, externalSearch]);
+    const [shownScopeKey, setShownScopeKey] = useState(scopeKey);
+    if (scopeKey !== shownScopeKey) {
+        setShownScopeKey(scopeKey);
+        setRowSelection({});
+    }
+
+    const list = useDocumentList({
+        ...defaultDocumentListQuery,
+        ...scope,
+        search: externalSearch ?? search,
+        status: statusFilter,
+        location: locationFilter,
+        ...sort,
+    }, initialPage);
 
     const [liveStatus, setLiveStatus] = useState<Record<string, LiveStatus>>({});
     const documents = list.documents.map((document) =>
@@ -125,9 +129,6 @@ export function DocumentsDisplay({ initialPage, stats, googleDriveResult, projec
             ? { sort: column.id as DocumentSortColumn, order: column.desc ? "desc" : "asc" }
             : { sort: defaultDocumentListQuery.sort, order: defaultDocumentListQuery.order }));
     };
-
-    const statusCount = (status: string) =>
-        status === "ALL" ? stats.total : status === "EMPTY" ? stats.empty : stats.counts[status as IndexingStatus] ?? 0;
 
     const selectedDocuments = documents.filter((d) => rowSelection[d.id]);
 
@@ -155,15 +156,12 @@ export function DocumentsDisplay({ initialPage, stats, googleDriveResult, projec
         // eslint-disable-next-line react-hooks/exhaustive-deps -- the input alone starts the delay.
     }, [searchInput]);
 
-    // The imports go through API routes, which cannot send the page back like a server action: it asks for it.
-    const refresh = () => router.refresh();
-
     // Rendered again by the server (an action, an import, the end of an indexing): the documents loaded may have
     // changed, their order too. Not at the first rendering: the server gave the first slice with it.
-    const renderedStats = useRef(stats);
+    const renderedVersion = useRef(version);
     useEffect(() => {
-        if (stats === renderedStats.current) return;
-        renderedStats.current = stats;
+        if (version === renderedVersion.current) return;
+        renderedVersion.current = version;
 
         const startedAt = performance.now();
         void list.reload().then((applied) => {
@@ -173,7 +171,7 @@ export function DocumentsDisplay({ initialPage, stats, googleDriveResult, projec
             ));
         });
         // eslint-disable-next-line react-hooks/exhaustive-deps -- a new rendering of the server alone reloads.
-    }, [stats]);
+    }, [version]);
 
     // The jobs followed: those started from this page, and those queued or running of the documents loaded. Not
     // those over, which a reload under way can still tell running.
@@ -282,25 +280,11 @@ export function DocumentsDisplay({ initialPage, stats, googleDriveResult, projec
     }
 
     return (
-        <div className="p-6 max-w-7xl mx-auto">
-            {/* Header */}
-            <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                    <h1 className="text-2xl font-bold">Documents</h1>
-                    <p className="mt-1 text-sm text-muted-foreground">Gestion et suivi de vos documents indexés.</p>
-                </div>
-                <div className="flex gap-2">
-                    <Button variant="outline" onClick={() => { setExportIds(null); setExportOpen(true); }}>
-                        <Upload data-icon="inline-start" />
-                        Exporter
-                    </Button>
-                    <DocumentImportPopover addDocuments={refresh} onIndexingStarted={onIndexingStarted} googleDriveResult={googleDriveResult} />
-                </div>
-                <ExportDialog open={exportOpen} onOpenChange={setExportOpen} projects={projects} documentIds={exportIds} />
-            </div>
+        <div className="min-w-0">
+            <ExportDialog open={exportOpen} onOpenChange={setExportOpen} projects={projects} documentIds={exportIds} />
 
             {/* The status filter, with the count of each status. A row that scrolls sideways on a phone. */}
-            <div role="group" aria-label="Statut" className="-mx-6 mb-4 flex gap-2 overflow-x-auto px-6 pb-1 sm:mx-0 sm:flex-wrap sm:px-0">
+            <div role="group" aria-label="Filtrer par état" className="-mx-4 mb-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0">
                 {statusOptions.map((opt) => {
                     const selected = statusFilter === opt.value;
                     return (
@@ -309,11 +293,11 @@ export function DocumentsDisplay({ initialPage, stats, googleDriveResult, projec
                             variant={selected ? "default" : "outline"}
                             aria-pressed={selected}
                             className="shrink-0"
-                            onClick={() => changeFilters(() => setStatusFilter(toIndexingStatus(opt.value as string)))}
+                            onClick={() => changeFilters(() => setStatusFilter(opt.value))}
                         >
                             {opt.label}
                             <span className={cn("tabular-nums", selected ? "text-primary-foreground/70" : "text-muted-foreground")}>
-                                {statusCount(opt.value)}
+                                {opt.count}
                             </span>
                         </Button>
                     );
@@ -322,14 +306,18 @@ export function DocumentsDisplay({ initialPage, stats, googleDriveResult, projec
 
             {/* Search, project & selection */}
             <div className="mb-4 flex flex-wrap items-center gap-2">
-                <Input
-                    placeholder="Rechercher par nom"
-                    value={searchInput}
-                    onChange={(e) => setSearchInput(e.target.value)}
-                    className="w-full sm:max-w-xs"
-                />
+                {externalSearch === undefined && (
+                    <Input
+                        type="search"
+                        aria-label={searchPlaceholder}
+                        placeholder={searchPlaceholder}
+                        value={searchInput}
+                        onChange={(e) => setSearchInput(e.target.value)}
+                        className="w-full sm:max-w-xs"
+                    />
+                )}
                 {/* Only once documents were imported for a project. */}
-                {stats.ownerProjects.length > 0 && (
+                {ownerProjects.length > 0 && (
                     <Select
                         onValueChange={(v) => changeFilters(() => setLocationFilter(v))}
                         value={locationFilter}
@@ -338,13 +326,13 @@ export function DocumentsDisplay({ initialPage, stats, googleDriveResult, projec
                             <SelectValue placeholder="Projet">
                                 {locationFilter === "ALL" ? "Tous les projets"
                                     : locationFilter === "LIBRARY" ? "Bibliothèque"
-                                    : stats.ownerProjects.find(({ id }) => id === locationFilter)?.name}
+                                    : ownerProjects.find(({ id }) => id === locationFilter)?.name}
                             </SelectValue>
                         </SelectTrigger>
                         <SelectContent>
                             <SelectItem value="ALL">Tous les projets</SelectItem>
                             <SelectItem value="LIBRARY">Bibliothèque (sans projet)</SelectItem>
-                            {stats.ownerProjects.map(({ id, name }) => (
+                            {ownerProjects.map(({ id, name }) => (
                                 <SelectItem key={id} value={id}>{name}</SelectItem>
                             ))}
                         </SelectContent>

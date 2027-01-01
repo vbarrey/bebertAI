@@ -41,10 +41,10 @@ async function fetchPage(query: DocumentListQuery, offset: number, limit: number
  * is always the beginning of the sorted documents: a change of query starts it again, `reload` fetches again everything
  * already loaded, in a single request, after the documents changed.
  */
-export function useDocumentList(query: DocumentListQuery, initial: DocumentsPage) {
-  const [documents, setDocuments] = useState(initial.documents);
-  const [total, setTotal] = useState(initial.total);
-  const [loading, setLoading] = useState<Loading>("idle");
+export function useDocumentList(query: DocumentListQuery, initial?: DocumentsPage) {
+  const [documents, setDocuments] = useState(initial?.documents ?? []);
+  const [total, setTotal] = useState(initial?.total ?? 0);
+  const [loading, setLoading] = useState<Loading>(initial ? "idle" : "replace");
   const [error, setError] = useState<string | null>(null);
 
   const controller = useRef<AbortController | null>(null);
@@ -84,16 +84,20 @@ export function useDocumentList(query: DocumentListQuery, initial: DocumentsPage
     }
   }
 
-  // A new sort or filter: the list starts again from its beginning. Not at the first rendering: the server gave it.
+  // A new sort or filter: the list starts again from its beginning. Not at the first rendering when the server gave it.
   const queryKey = JSON.stringify(query);
-  const shownQueryKey = useRef(queryKey);
+  const shownQueryKey = useRef(initial ? queryKey : null);
   useEffect(() => {
     if (queryKey === shownQueryKey.current) return;
     shownQueryKey.current = queryKey;
     void load("replace", 0, DOCUMENTS_PAGE_SIZE);
   }, [queryKey]);
 
-  useEffect(() => () => controller.current?.abort(), []);
+  useEffect(() => () => {
+    // A load cut here is run again if the list mounts again (development's double effects).
+    if (controller.current) shownQueryKey.current = null;
+    controller.current?.abort();
+  }, []);
 
   const hasMore = documents.length < total;
 

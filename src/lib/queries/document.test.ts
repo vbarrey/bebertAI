@@ -125,4 +125,27 @@ describe("documents page: sorted, filtered and sliced by the database", () => {
     assert.equal(stats.total, 5);
     assert.deepEqual(stats.ownerProjects, [{ id: archivesId, name: "archives" }, { id: projectId, name: "Projet" }]);
   });
+
+  // Last: its documents would change the counts above.
+  it("knowledge source, folder, held removals and the documents being indexed", async () => {
+    const source = await prisma.knowledgeSource.create({ data: { userId, name: "Archives", driveFolderId: "folder-archives" } });
+    const add = (displayName: string, sourcePath: string, indexingStatus: "PENDING" | "PROCESSING" | "PROCESSED") =>
+      prisma.document.create({
+        data: { userId, displayName, format: "PDF", checksum: displayName, sourceType: "GOOGLE_DRIVE", sourceId: source.id, sourcePath, indexingStatus },
+      });
+    const gone = await add("rh8.pdf", "Archives/RH 8", "PENDING");
+    await add("rh8-essais.pdf", "Archives/RH 8/Essais", "PROCESSING");
+    await add("rh80.pdf", "Archives/RH 80", "PROCESSED");
+    await prisma.knowledgeSource.update({ where: { id: source.id }, data: { pendingRemoval: { pending: [gone.id], kept: [] } } });
+
+    const sorted = { sort: "displayName", order: "asc" } as const;
+    assert.deepEqual((await names({ source: source.id, ...sorted })).names, ["rh8-essais.pdf", "rh8.pdf", "rh80.pdf"]);
+    // The folder and its subfolders, not a folder whose name starts the same.
+    assert.deepEqual((await names({ source: source.id, folder: "Archives/RH 8", ...sorted })).names, ["rh8-essais.pdf", "rh8.pdf"]);
+    assert.deepEqual((await names({ source: source.id, pending: true })).names, ["rh8.pdf"]);
+    assert.deepEqual((await names({ source: source.id, status: "ACTIVE", ...sorted })).names, ["rh8-essais.pdf", "rh8.pdf"]);
+    // No attachment here: every document without a source was added by hand.
+    assert.equal((await names({ source: "MANUAL" })).total, 5);
+    assert.equal((await names({ source: "CONVERSATIONS" })).total, 0);
+  });
 });

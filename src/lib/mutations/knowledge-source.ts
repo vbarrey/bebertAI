@@ -53,12 +53,18 @@ export async function previewDriveFolderSource(folderId: string) {
 }
 
 /** Syncs a Drive folder from now on: its first full diff is queued (the source shows as syncing). */
-export async function createDriveFolderSource({ folderId, ownerProjectId }: { folderId: string; ownerProjectId?: string | null }) {
+export async function createDriveFolderSource({ folderId, ownerProjectId, syncEnabled = true }: {
+    folderId: string;
+    ownerProjectId?: string | null;
+    // False: imported once, then paused (the first full diff runs anyway).
+    syncEnabled?: boolean;
+}) {
     const user = await requireUser();
     return run("Drive folder source creation", async () => {
         const source = await createSource(user.id, {
             folderId: checkString(folderId),
             ownerProjectId: ownerProjectId == null ? null : checkString(ownerProjectId),
+            syncEnabled: syncEnabled !== false,
         });
         await enqueueFullSync(source.id);
         return { source: { id: source.id, name: source.name } };
