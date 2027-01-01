@@ -131,7 +131,7 @@ export function ChatInput({
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-4xl flex-col gap-2 px-4 pt-2 pb-4">
+    <div className="mx-auto flex w-full flex-col gap-2 pr-4 pt-2 pb-4">
       <AttachmentTray
         files={files}
         onRemove={onRemoveFile}

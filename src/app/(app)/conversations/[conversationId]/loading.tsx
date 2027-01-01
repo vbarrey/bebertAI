@@ -42,7 +42,7 @@ export default function ConversationLoading() {
 
       <Bar className="mb-5 h-8 w-full max-w-xl" />
 
-      <div className="mx-auto min-h-0 w-full max-w-4xl flex-1 overflow-hidden">
+      <div className="mx-auto min-h-0 w-full flex-1 overflow-hidden">
         <div className="flex w-full flex-col gap-12 px-4 pt-12">
           <Question className="w-96" />
           <Answer lines={["w-full", "w-11/12", "w-2/3"]} />
@@ -51,7 +51,7 @@ export default function ConversationLoading() {
         </div>
       </div>
 
-      <div className="mx-auto flex w-full max-w-4xl flex-col gap-2 px-4 pt-2 pb-4">
+      <div className="mx-auto flex w-full flex-col gap-2 pr-4 pt-2 pb-4">
         <div className="h-[58px] rounded-3xl border bg-background shadow-md dark:bg-input/30" />
         {/* As high as the model selector. */}
         <div className="flex h-8 items-center justify-between gap-2 px-2">

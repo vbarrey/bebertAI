@@ -64,10 +64,10 @@ export function MessageList({ messages, isStreaming, hasIndexedDocuments, onAskA
   }
 
   return (
-    <div className="relative mx-auto min-h-0 w-full max-w-4xl flex-1">
+    <div className="relative -mr-6 min-h-0 flex-1 lg:-mr-10">
       {/* Radix wraps the content in a display: table box that grows to its widest child (a long code line): block keeps it to the column. */}
       <ScrollArea className="h-full [&_[data-slot=scroll-area-viewport]>div]:!block">
-        <div className="flex w-full flex-col gap-12 px-4 pt-12">
+        <div className="flex w-full flex-col gap-12 pt-12 pr-10 lg:pr-14">
           {messages.map((message, index) => {
             const isLast = index === messages.length - 1;
             // Asked again, the question would go without its files (the server drops them): not offered.
