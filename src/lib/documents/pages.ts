@@ -121,30 +121,31 @@ export function locateText(chunkText: string, ocr: OcrWords, margin = ZONE_MARGI
 }
 
 /**
- * The zone of an image chunk (no box stored: the vision model reads text only), found by Tesseract on the image then
- * remembered in the page cache under `key` (a document and its checksum): Tesseract runs once per chunk.
+ * Where `text` (a chunk, or a passage quoted by the answer) sits on an image: no box is stored for an image, the vision
+ * model reads text only. Tesseract's words of the image are remembered in the page cache under `key` (a document and
+ * its checksum): it runs once per image, whatever the passages looked for.
  */
-export async function locateImageChunk(
+export async function locateOnImage(
   imagePath: string,
-  chunk: { id: string; text: string },
+  text: string,
   key: string,
   // The OCR languages of the pipeline, only read when Tesseract runs.
   ocrLanguages: () => Promise<readonly string[]>,
 ): Promise<Box | null> {
-  const cached = path.join(PAGE_CACHE_PATH, `${key}-zone-${chunk.id.replace(/\W/g, "")}.json`);
+  const cached = path.join(PAGE_CACHE_PATH, `${key}-words.json`);
   const hit = await readFile(cached, "utf8").catch(() => null);
-  if (hit) return JSON.parse(hit) as Box | null;
+  if (hit) return locateText(text, JSON.parse(hit) as OcrWords);
 
-  const box = await withRenderSlot(async () => {
+  const words = await withRenderSlot(async () => {
     const languages = await getOcrLanguages(await ocrLanguages());
     // The same reading as the indexing's OCR (ocrImage), kept at word level.
     const tsv = await run("tesseract", [path.resolve(imagePath), "stdout", "-l", languages, "--psm", "1", "tsv"], { OMP_THREAD_LIMIT: "1" });
-    return locateText(chunk.text, parseTesseractWords(tsv));
+    return parseTesseractWords(tsv);
   });
 
   await mkdir(PAGE_CACHE_PATH, { recursive: true });
-  await writeFile(cached, JSON.stringify(box));
-  return box;
+  await writeFile(cached, JSON.stringify(words));
+  return locateText(text, words);
 }
 
 const infoCache = new Map<string, PdfPageInfo | null>();

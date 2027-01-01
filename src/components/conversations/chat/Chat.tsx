@@ -247,7 +247,8 @@ export function Chat({ conversationId, title: initialTitle, messages, providersM
               event.type === "step" ? { ...last, step: event.step }
               : event.type === "sources" ? { ...last, sources: event.sources }
               : event.type === "content_reset" ? { ...last, content: "" }
-              : { ...last, content: last.content + event.content });
+              // Words arriving: the step shown was the one before them (a later tool call sends a new one).
+              : { ...last, content: last.content + event.content, step: undefined });
           } catch (error) {
             console.error("Error parsing chunk:", error);
           }

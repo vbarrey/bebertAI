@@ -139,17 +139,18 @@ type Zone = { page: number; box: Box | null };
  * The page of a cited excerpt, shown at once; its zone outlined when the server finds it (an image may take it a few
  * seconds to read), the page alone when it does not.
  */
-function SourcePage({ source, caption }: { source: ChatSource; caption?: string }) {
+function SourcePage({ source, caption, quote }: { source: ChatSource; caption?: string; quote?: string }) {
   const [zone, setZone] = useState<Zone | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    fetch(`/api/chunks/${encodeURIComponent(source.chunkId)}/zone`)
+    // The quoted passage when the answer names one: outlined rather than the whole excerpt.
+    fetch(`/api/chunks/${encodeURIComponent(source.chunkId)}/zone${quote ? `?text=${encodeURIComponent(quote)}` : ""}`)
       .then((response) => (response.ok ? response.json() as Promise<Zone> : null))
       .catch(() => null)
       .then((value) => { if (!cancelled) setZone(value); });
     return () => { cancelled = true; };
-  }, [source.chunkId]);
+  }, [source.chunkId, quote]);
 
   return (
     <PageFigure
@@ -161,12 +162,12 @@ function SourcePage({ source, caption }: { source: ChatSource; caption?: string 
   );
 }
 
-type PageRef = { source?: number; documentId?: string; page?: number; caption?: string; box?: Box };
+type PageRef = { source?: number; quote?: string; documentId?: string; page?: number; caption?: string; box?: Box };
 
 /** A page of a block: a cited excerpt's (its number, checked against the sources by splitBlocks) or a document's. */
 function RefPage({ pageRef, sources, caption = pageRef.caption }: { pageRef: PageRef; sources: ChatSource[]; caption?: string }) {
   const source = pageRef.source ? sources[pageRef.source - 1] : undefined;
-  if (source) return <SourcePage source={source} caption={caption} />;
+  if (source) return <SourcePage source={source} caption={caption} quote={pageRef.quote} />;
   return pageRef.documentId ? <PageFigure documentId={pageRef.documentId} page={pageRef.page} caption={caption} box={pageRef.box} /> : null;
 }
 
@@ -574,9 +575,4 @@ export function ChatBlock({ block, ask, sources = [] }: { block: Block; ask?: As
         : <ComparePagesBlock block={block} sources={sources} />}
     </motion.div>
   );
-}
-
-/** A block still being written while the answer streams: no raw JSON. */
-export function PendingBlock() {
-  return <p className="chat-progress-shimmer my-4 text-sm text-muted-foreground" role="status">Mise en page…</p>;
 }
