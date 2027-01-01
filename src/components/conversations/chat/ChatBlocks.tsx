@@ -85,11 +85,11 @@ function EnlargeableImage({ documentId, src = pageHref(documentId), page, captio
       </DialogTrigger>
       {/* One column no wider than the dialog: a grid item is as wide as its image otherwise, and overflows a phone. */}
       <DialogContent className="max-h-[90vh] grid-cols-[minmax(0,1fr)] gap-2 sm:max-w-3xl" aria-describedby={undefined}>
-        <DialogTitle className="pr-8"><TruncatedText>{caption}</TruncatedText></DialogTitle>
+        <DialogTitle className="min-w-0 pr-8"><TruncatedText>{caption}</TruncatedText></DialogTitle>
         {box
-          ? <div className="flex justify-center"><BoxedImage src={src} alt={caption} box={box} className="max-h-[75vh] rounded-lg" /></div>
+          ? <div className="flex min-w-0 justify-center"><BoxedImage src={src} alt={caption} box={box} className="max-h-[75vh] rounded-lg" /></div>
           // eslint-disable-next-line @next/next/no-img-element -- same file, full size.
-          : <img src={src} alt={caption} className="max-h-[75vh] w-full rounded-lg object-contain" />}
+          : <img src={src} alt={caption} className="mx-auto block h-auto max-h-[75vh] w-auto max-w-full min-w-0 rounded-lg" />}
         <DocumentLink documentId={documentId} page={page}>Ouvrir le document</DocumentLink>
       </DialogContent>
     </Dialog>
