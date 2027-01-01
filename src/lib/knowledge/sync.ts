@@ -46,6 +46,8 @@ export type DocumentUpdate = {
     sourcePath: string | null;
     // The file's content changed: the document is read and indexed again.
     content: { checksum: string; fileSize: number | null } | null;
+    // Drive's modifiedTime of the file, kept with the checksum (Document.sourceModifiedTime); undefined: left as it is.
+    modifiedTime?: string;
 };
 
 export type SyncPlan = {
@@ -80,10 +82,12 @@ function planFile(sourceId: string, file: SourceFile, document: SyncDocument | u
     }
 
     let contentChanged = file.checksum !== null && file.checksum !== document.checksum;
+    let contentKept = false;
 
     if (contentChanged && checksums.has(file.checksum!) && checksums.get(file.checksum!) !== document.id) {
         // Its new content is another document's: kept as it was.
         contentChanged = false;
+        contentKept = true;
         plan.report.skipped++;
     }
 
@@ -111,6 +115,8 @@ function planFile(sourceId: string, file: SourceFile, document: SyncDocument | u
         displayName: file.name,
         sourcePath: file.sourcePath,
         content: contentChanged ? { checksum: file.checksum!, fileSize: file.size } : null,
+        // Its checksum is not the file's when its content was kept.
+        modifiedTime: contentKept ? undefined : file.modifiedTime,
     });
 }
 
@@ -148,9 +154,21 @@ export function planFullSync(input: {
     return plan;
 }
 
-/** More than 10 % of a source's documents, and at least 20, would go in one sync: nothing is removed. */
-export function exceedsSafetyLimit(removeCount: number, documentCount: number): boolean {
-    return removeCount >= 20 && removeCount > documentCount * 0.1;
+/**
+ * More than 10 % of a source's documents, and at least 20, would go: nothing is removed. `recentlyRemoved`: the
+ * documents the source lost in the last 24 hours, counted with these removals (the minute runs cannot each remove a
+ * little), and with the documents it had before them.
+ */
+export function exceedsSafetyLimit(removeCount: number, documentCount: number, recentlyRemoved = 0): boolean {
+    const removing = removeCount + recentlyRemoved;
+    return removeCount > 0 && removing >= 20 && removing > (documentCount + recentlyRemoved) * 0.1;
+}
+
+export const REMOVAL_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+/** The removals counted in a source's 24-hour window, at `now`. */
+export function recentRemovals(window: { removalWindowStart: Date | null; removalWindowCount: number }, now: Date): number {
+    return window.removalWindowStart && now.getTime() - window.removalWindowStart.getTime() < REMOVAL_WINDOW_MS ? window.removalWindowCount : 0;
 }
 
 export function safetyStopMessage(removeCount: number, documentCount: number): string {
@@ -232,7 +250,7 @@ export function routeChanges(changes: DriveChange[], index: ChangeIndex, documen
     const losers = new Set<string>();
     const rootGone = new Set<string>();
     const files: ChangeRouting["files"] = [];
-    const removals: string[] = [];
+    const removals: { id: string; sourceId: string }[] = [];
 
     for (const change of latest.values()) {
         const item = change.item;
@@ -266,16 +284,21 @@ export function routeChanges(changes: DriveChange[], index: ChangeIndex, documen
         if (owner) {
             files.push({ sourceId: owner.sourceId, item: item!, folderPath: owner.path });
         } else if (document?.sourceId) {
-            removals.push(document.id);
+            // Deleted, trashed or out of reach: removed. Still there, in a folder the index does not know (created in
+            // this same batch, or out of every source): its source's full diff decides, a file is never removed on a
+            // guess.
+            if (gone) removals.push({ id: document.id, sourceId: document.sourceId });
+            else losers.add(document.sourceId);
         }
     }
 
     const resync = [...gainers, ...[...losers].filter((id) => !gainers.has(id))].filter((id) => !rootGone.has(id));
-    const resynced = new Set(resync);
+    const untouched = (sourceId: string) => !resync.includes(sourceId) && !rootGone.has(sourceId);
 
     return {
-        files: files.filter((file) => !resynced.has(file.sourceId)),
-        removals,
+        files: files.filter((file) => untouched(file.sourceId)),
+        // The sources resynced remove through their full diff; those whose root is gone remove nothing.
+        removals: removals.filter((removal) => untouched(removal.sourceId)).map((removal) => removal.id),
         resync,
         rootGone: [...rootGone],
     };

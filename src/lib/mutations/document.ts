@@ -25,8 +25,9 @@ export async function createDocument(data: {
   indexingStatus: IndexingStatus;
   // Imported for this project only.
   ownerProjectId?: string | null;
-  // The synced Drive folder it comes from.
+  // The synced Drive folder it comes from, and Drive's modifiedTime of the file read.
   sourceId?: string | null;
+  sourceModifiedTime?: string | null;
 }, db: Prisma.TransactionClient = prisma) {
   return db.document.create({
     data,

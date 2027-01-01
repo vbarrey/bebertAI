@@ -248,6 +248,155 @@ describe("changes", () => {
     });
 });
 
+describe("data safety", () => {
+    it("moves, never deletes, files moved into a folder created in the same batch", async () => {
+        let moved = false;
+        const drive = fakeDrive(() => [item("doc", { parentId: moved ? "new-folder" : "sub" })], {
+            listTree: async (): Promise<DriveTree> => ({
+                folders: [
+                    { id: "root", parentId: null, path: "" },
+                    { id: "sub", parentId: "root", path: "RH 8" },
+                    ...(moved ? [{ id: "new-folder", parentId: "sub", path: "RH 8/Nouveau" }] : []),
+                ],
+                files: [item("doc", { parentId: moved ? "new-folder" : "sub" })],
+            }),
+            listChanges: async () => ({
+                changes: [
+                    { fileId: "new-folder", removed: false, item: item("new-folder", { name: "Nouveau", isFolder: true, format: null, checksum: null, parentId: "sub" }) },
+                    { fileId: "doc", removed: false, item: item("doc", { parentId: "new-folder" }) },
+                ],
+                nextPageToken: null,
+                newStartPageToken: "cursor-2",
+            }),
+        });
+        const source = await engine.createSource(USER, { folderId: "root" }, drive);
+        await engine.runFullSync(source.id, {}, drive);
+        const before = await prisma.document.findFirstOrThrow();
+        enqueued.length = 0;
+
+        moved = true;
+        await engine.runChanges(USER, drive);
+
+        const after = await prisma.document.findFirstOrThrow();
+        assert.equal(after.id, before.id);
+        assert.equal(after.sourcePath, "Archive/RH 8/Nouveau");
+        assert.deepEqual(enqueued, []);
+    });
+
+    it("stops repeated small removal batches once they add up", async () => {
+        const files = Array.from({ length: 60 }, (_, n) => item(`f${n}`, { parentId: "sub" }));
+        let batch = 0;
+        const drive = fakeDrive(() => files, {
+            listChanges: async () => ({
+                changes: Array.from({ length: 5 }, (_, n) => ({ fileId: `f${batch * 5 + n}`, removed: true, item: null })),
+                nextPageToken: null,
+                newStartPageToken: `cursor-${batch}`,
+            }),
+        });
+        const source = await engine.createSource(USER, { folderId: "root" }, drive);
+        await engine.runFullSync(source.id, {}, drive);
+
+        for (batch = 0; batch < 4; batch++) await engine.runChanges(USER, drive);
+
+        assert.equal(await prisma.document.count(), 45);
+        const stored = await prisma.knowledgeSource.findUniqueOrThrow({ where: { id: source.id } });
+        assert.equal((stored.pendingRemoval as { pending: string[] }).pending.length, 5);
+        assert.match(stored.syncError ?? "", /^Synchronisation arrêtée/);
+    });
+
+    it("never lets a change remove a document the user kept or has to decide on", async () => {
+        const files = Array.from({ length: 3 }, (_, n) => item(`f${n}`, { parentId: "sub" }));
+        const drive = fakeDrive(() => files, {
+            listChanges: async () => ({
+                changes: files.map((file) => ({ fileId: file.id, removed: true, item: null })),
+                nextPageToken: null,
+                newStartPageToken: "cursor-2",
+            }),
+        });
+        const source = await engine.createSource(USER, { folderId: "root" }, drive);
+        await engine.runFullSync(source.id, {}, drive);
+        const [kept, pending] = await prisma.document.findMany({ orderBy: { sourceRef: "asc" } });
+        await prisma.knowledgeSource.update({ where: { id: source.id }, data: { pendingRemoval: { pending: [pending!.id], kept: [kept!.id] } } });
+
+        await engine.runChanges(USER, drive);
+
+        assert.deepEqual((await prisma.document.findMany({ orderBy: { sourceRef: "asc" } })).map((document) => document.id), [kept!.id, pending!.id]);
+    });
+
+    it("takes the kept documents of a removed nested source out of sync instead of giving them to the parent", async () => {
+        const drive = fakeDrive(() => [item("kept", { parentId: "sub" }), item("other", { parentId: "sub" })]);
+        const parent = await engine.createSource(USER, { folderId: "root" }, drive);
+        await engine.runFullSync(parent.id, {}, drive);
+        const child = await engine.createSource(USER, { folderId: "sub" }, {
+            ...drive,
+            getItem: async (_userId, id) => item(id, { name: "RH 8", isFolder: true, format: null, parentId: "root" }),
+        });
+        await prisma.document.updateMany({ data: { sourceId: child.id } });
+        const kept = await prisma.document.findFirstOrThrow({ where: { sourceRef: "kept" } });
+        await prisma.knowledgeSource.update({ where: { id: child.id }, data: { pendingRemoval: { pending: [], kept: [kept.id] } } });
+
+        await engine.removeSource(USER, child.id, { keepDocuments: true });
+
+        assert.equal((await prisma.document.findUniqueOrThrow({ where: { id: kept.id } })).sourceId, null);
+        assert.equal((await prisma.document.findFirstOrThrow({ where: { sourceRef: "other" } })).sourceId, parent.id);
+    });
+
+    it("moves, never deletes, a file moved to a sibling source synced after its old one", async () => {
+        let parentOfDoc = "a";
+        const drive = fakeDrive(() => [], {
+            getItem: async (_userId, id) => id === "doc"
+                ? item("doc", { parentId: parentOfDoc })
+                : item(id, { name: id.toUpperCase(), isFolder: true, format: null, checksum: null, parentId: "my-drive" }),
+            listTree: async (_userId, rootId): Promise<DriveTree> => ({
+                folders: [{ id: rootId, parentId: null, path: "" }],
+                files: parentOfDoc === rootId ? [item("doc", { parentId: rootId })] : [],
+            }),
+        });
+        const a = await engine.createSource(USER, { folderId: "a" }, drive);
+        const b = await engine.createSource(USER, { folderId: "b" }, drive);
+        await engine.runFullSync(a.id, {}, drive);
+        await engine.runFullSync(b.id, {}, drive);
+        const before = await prisma.document.findFirstOrThrow();
+
+        // After a reconnection: no cursor, every source gets a full diff, A first.
+        parentOfDoc = "b";
+        await prisma.googleDriveConnection.update({ where: { userId: USER }, data: { changesPageToken: null } });
+        await engine.runChanges(USER, drive);
+
+        const after = await prisma.document.findFirstOrThrow();
+        assert.equal(after.id, before.id);
+        assert.equal(after.sourceId, b.id);
+    });
+
+    it("keeps the cursor when a full diff of the changes failed", async () => {
+        let failing = false;
+        const drive = fakeDrive(() => [], {
+            listTree: async (): Promise<DriveTree> => {
+                if (failing) throw new client.GoogleDriveApiError(500, "Google Drive : 500 Backend Error");
+                return { folders: [{ id: "root", parentId: null, path: "" }], files: [] };
+            },
+            listChanges: async () => ({
+                changes: [{ fileId: "x", removed: false, item: item("x", { isFolder: true, format: null, checksum: null, parentId: "root" }) }],
+                nextPageToken: null,
+                newStartPageToken: "cursor-2",
+            }),
+        });
+        const source = await engine.createSource(USER, { folderId: "root" }, drive);
+        await engine.runFullSync(source.id, {}, drive);
+
+        failing = true;
+        await engine.runChanges(USER, drive);
+
+        assert.equal((await prisma.googleDriveConnection.findUniqueOrThrow({ where: { userId: USER } })).changesPageToken, "start-1");
+    });
+
+    it("treats only an expired page token as one", () => {
+        assert.equal(client.isExpiredPageToken(new client.GoogleDriveApiError(410, "Google Drive : 410 Gone")), true);
+        assert.equal(client.isExpiredPageToken(new client.GoogleDriveApiError(400, "Google Drive : 400 Invalid Value (pageToken)")), true);
+        assert.equal(client.isExpiredPageToken(new client.GoogleDriveApiError(400, "Google Drive : 400 Invalid Value (fields)")), false);
+    });
+});
+
 describe("source removal", () => {
     it("gives the documents to the source around it, else keeps or deletes them", async () => {
         const drive = fakeDrive(() => [item("doc", { parentId: "sub" })]);

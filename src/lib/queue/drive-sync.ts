@@ -21,9 +21,25 @@ export function getDriveSyncQueue() {
   }));
 }
 
-/** Once per source: asked again while it waits, it is not queued twice. */
-export function enqueueFullSync(sourceId: string) {
-  return getDriveSyncQueue().add("full", { sourceId }, { jobId: `full-${sourceId}` });
+/**
+ * Once per source: asked again while it waits, it is not queued twice. Asked while it runs, one more is queued after
+ * it (the running one may have listed Drive before the change the user expects).
+ */
+export async function enqueueFullSync(sourceId: string) {
+  const queue = getDriveSyncQueue();
+  const jobId = `full-${sourceId}`;
+  const existing = await queue.getJob(jobId);
+  const state = existing ? await existing.getState() : null;
+
+  // A finished job left in Redis would swallow the new one.
+  if (state === "completed" || state === "failed") await existing!.remove();
+
+  return queue.add("full", { sourceId }, {
+    // The follow-up: one per minute at most.
+    jobId: state === "active" ? `${jobId}-${Math.floor(Date.now() / 60_000)}` : jobId,
+    removeOnComplete: true,
+    removeOnFail: true,
+  });
 }
 
 /** The repeatable jobs, set (or updated) by the worker at start-up. */

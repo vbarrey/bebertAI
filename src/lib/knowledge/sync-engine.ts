@@ -34,6 +34,7 @@ import {
     ownedFolderIds,
     planChangedFiles,
     planFullSync,
+    recentRemovals,
     routeChanges,
     safetyStopMessage,
     type PendingRemoval,
@@ -75,9 +76,13 @@ const SYNC_DOCUMENT_SELECT = {
     checksum: true,
     displayName: true,
     sourcePath: true,
+    fileSize: true,
+    sourceModifiedTime: true,
 } satisfies Prisma.DocumentSelect;
 
-function userDocuments(userId: string): Promise<SyncDocument[]> {
+type EngineDocument = SyncDocument & { fileSize: number | null; sourceModifiedTime: string | null };
+
+function userDocuments(userId: string): Promise<EngineDocument[]> {
     return prisma.document.findMany({ where: { userId }, select: SYNC_DOCUMENT_SELECT });
 }
 
@@ -181,12 +186,19 @@ export async function createSource(
     });
 }
 
-type SyncSource = { id: string; userId: string; name: string; ownerProjectId: string | null };
+type SyncSource = {
+    id: string;
+    userId: string;
+    name: string;
+    ownerProjectId: string | null;
+    removalWindowStart: Date | null;
+    removalWindowCount: number;
+};
 
 /**
  * Writes a plan: documents created (indexed through the import, as a Drive import does), updated (a changed content
  * is read and indexed again), moved or attached (names only, nothing read again), removed unless the safety stop
- * holds the removals. Returns the report and the removals held, if any.
+ * holds the removals (counted with those of the last 24 hours). Returns the report and the removals held, if any.
  */
 async function applyPlan(source: SyncSource, plan: SyncPlan, documentCount: number): Promise<{ report: SyncReport; held: string[] | null }> {
     const report = { ...plan.report };
@@ -201,6 +213,7 @@ async function applyPlan(source: SyncSource, plan: SyncPlan, documentCount: numb
                         sourceId: update.sourceId,
                         displayName: update.displayName,
                         sourcePath: update.sourcePath,
+                        ...(update.modifiedTime !== undefined && { sourceModifiedTime: update.modifiedTime }),
                         ...(update.content && {
                             checksum: update.content.checksum,
                             fileSize: update.content.fileSize,
@@ -249,6 +262,7 @@ async function applyPlan(source: SyncSource, plan: SyncPlan, documentCount: numb
                 driveAccountEmail: connection?.email ?? null,
                 sourcePath: file.sourcePath,
                 sourceId: source.id,
+                sourceModifiedTime: file.modifiedTime,
             })),
             new Map(),
             true,
@@ -259,7 +273,10 @@ async function applyPlan(source: SyncSource, plan: SyncPlan, documentCount: numb
         report.added = documents.length;
     }
 
-    if (exceedsSafetyLimit(plan.remove.length, documentCount)) {
+    const now = new Date();
+    const recent = recentRemovals(source, now);
+
+    if (exceedsSafetyLimit(plan.remove.length, documentCount, recent)) {
         report.removed = 0;
         return { report, held: plan.remove };
     }
@@ -274,53 +291,129 @@ async function applyPlan(source: SyncSource, plan: SyncPlan, documentCount: numb
         }
     }
 
+    if (report.removed > 0) {
+        await prisma.knowledgeSource.update({
+            where: { id: source.id },
+            data: recent > 0
+                ? { removalWindowCount: { increment: report.removed } }
+                : { removalWindowStart: now, removalWindowCount: report.removed },
+        });
+    }
+
     return { report, held: null };
 }
 
-// Supported files Drive gave no checksum for (rare: it gives one for every file it stores): read, one at a time, to
-// get one. Without it, the file counts as an error.
-async function withChecksums<T extends DriveItem>(drive: DriveApi, userId: string, files: T[]): Promise<T[]> {
+/**
+ * Supported files Drive gave no checksum for (rare: it gives one for every file it stores). The document's checksum
+ * is reused while Drive's modifiedTime and size are those it was read with; otherwise the file is read, one at a
+ * time. Without a checksum, the file counts as an error.
+ */
+async function withChecksums<T extends DriveItem>(drive: DriveApi, userId: string, files: T[], documents: EngineDocument[]): Promise<T[]> {
+    const byRef = new Map(documents.filter((document) => document.sourceRef).map((document) => [document.sourceRef!, document]));
     const result: T[] = [];
 
     for (const file of files) {
+        const document = byRef.get(file.id);
+
         if (file.checksum || !file.format) {
             result.push(file);
-            continue;
-        }
-        try {
-            result.push({ ...file, checksum: await drive.checksum(userId, file.id) });
-        } catch (error) {
-            console.error(`Drive sync: checksum of ${file.id} failed:`, error);
-            result.push(file);
+        } else if (document && document.sourceModifiedTime === file.modifiedTime && document.fileSize === file.size) {
+            result.push({ ...file, checksum: document.checksum });
+        } else {
+            try {
+                const checksum = await drive.checksum(userId, file.id);
+                // Same content: kept with the version read, not read again next time.
+                if (document?.checksum === checksum) {
+                    await prisma.document.update({ where: { id: document.id }, data: { sourceModifiedTime: file.modifiedTime } });
+                }
+                result.push({ ...file, checksum });
+            } catch (error) {
+                console.error(`Drive sync: checksum of ${file.id} failed:`, error);
+                result.push(file);
+            }
         }
     }
 
     return result;
 }
 
+type SyncFailure = "gone" | "retry";
+
 /**
  * The error of a failed sync, set on the source (or on every source of the user for a Drive connection to redo).
- * Nothing is thrown to the caller: the next sync tries again.
+ * Nothing is thrown to the caller: the next sync tries again. "gone": the source's folder is out of reach, retrying
+ * soon does not help; "retry": the sync has to run again.
  */
-async function recordSyncError(userId: string, sourceIds: string[] | "all", error: unknown) {
+async function recordSyncError(userId: string, sourceIds: string[] | "all", error: unknown): Promise<SyncFailure> {
     if (error instanceof GoogleDriveAuthError) {
         await prisma.knowledgeSource.updateMany({ where: { userId }, data: { syncError: RECONNECT_DRIVE, syncingSince: null } });
-        return;
+        return "retry";
     }
 
     if (sourceIds !== "all" && folderMissing(error)) {
         await prisma.knowledgeSource.updateMany({ where: { id: { in: sourceIds } }, data: { syncError: FOLDER_GONE, syncingSince: null } });
-        return;
+        return "gone";
     }
 
     console.error(`Drive sync failed (user ${userId}):`, error);
 
     // A changes run failing (Drive or the network out of reach) is tried again in a minute: no source flagged.
-    if (sourceIds === "all") return;
+    if (sourceIds === "all") return "retry";
 
     await prisma.knowledgeSource.updateMany({
         where: { id: { in: sourceIds } },
         data: { syncError: SYNC_FAILED, syncingSince: null },
+    });
+    return "retry";
+}
+
+/**
+ * The removals of a full diff, checked one by one in Drive: a file still there, in a folder of another source, was
+ * moved to it (that source attaches it, possibly later: paused, or synced after this one). A file Drive cannot tell
+ * about (error other than 404) is not removed on a guess.
+ */
+async function confirmRemovals(drive: DriveApi, source: SyncSource, documents: EngineDocument[], plan: SyncPlan) {
+    const otherFolders = new Set((await prisma.knowledgeSourceFolder.findMany({
+        where: { source: { userId: source.userId }, sourceId: { not: source.id } },
+        select: { driveFolderId: true },
+    })).map((entry) => entry.driveFolderId));
+    const refs = new Map(documents.map((document) => [document.id, document.sourceRef]));
+    const confirmed: string[] = [];
+
+    for (const documentId of plan.remove) {
+        try {
+            const item = await drive.getItem(source.userId, refs.get(documentId)!);
+            if (!item.trashed && item.parentId && otherFolders.has(item.parentId)) continue;
+        } catch (error) {
+            if (!(error instanceof GoogleDriveApiError && error.status === 404)) {
+                if (error instanceof GoogleDriveAuthError) throw error;
+                console.error(`Drive sync: check of document ${documentId} failed:`, error);
+                plan.report.errors++;
+                continue;
+            }
+        }
+        confirmed.push(documentId);
+    }
+
+    plan.remove = confirmed;
+    plan.report.removed = confirmed.length;
+}
+
+/**
+ * Adds the removals held by a stop to those waiting for the user, written over what the source has now: a "Garder"
+ * clicked while the sync ran is not undone. The documents whose file came back (not `stillMissing`) leave both lists.
+ */
+async function savePendingRemoval(sourceId: string, held: string[], stillMissing: (id: string) => boolean, documentCount: number) {
+    const current = readPendingRemoval((await prisma.knowledgeSource.findUnique({ where: { id: sourceId }, select: { pendingRemoval: true } }))?.pendingRemoval ?? null);
+    const kept = current.kept.filter(stillMissing);
+    const pending = [...new Set([...current.pending.filter(stillMissing), ...held])].filter((id) => !kept.includes(id));
+
+    await prisma.knowledgeSource.update({
+        where: { id: sourceId },
+        data: {
+            pendingRemoval: pending.length > 0 || kept.length > 0 ? { pending, kept } : Prisma.DbNull,
+            syncError: pending.length > 0 ? safetyStopMessage(pending.length, documentCount) : null,
+        },
     });
 }
 
@@ -329,8 +422,13 @@ async function recordSyncError(userId: string, sourceIds: string[] | "all", erro
  * index is written and the documents found are attached, nothing else; the report tells what a full diff would do.
  */
 export async function runFullSync(sourceId: string, { attachOnly = false } = {}, drive: DriveApi = driveApi): Promise<SyncReport | null> {
+    const result = await syncSource(sourceId, attachOnly, drive);
+    return "report" in result ? result.report : null;
+}
+
+async function syncSource(sourceId: string, attachOnly: boolean, drive: DriveApi): Promise<{ report: SyncReport } | { failure: SyncFailure }> {
     const source = await prisma.knowledgeSource.findUnique({ where: { id: sourceId } });
-    if (!source) return null;
+    if (!source) return { failure: "gone" };
 
     await prisma.knowledgeSource.update({ where: { id: source.id }, data: { syncingSince: new Date() } });
 
@@ -345,11 +443,11 @@ export async function runFullSync(sourceId: string, { attachOnly = false } = {},
         );
         const owned = ownedFolderIds(tree.folders, nestedRoots);
         const paths = new Map(tree.folders.map((folder) => [folder.id, folder.path]));
+        const documents = await userDocuments(source.userId);
         const files = await withChecksums(drive, source.userId, tree.files
             .filter((file) => file.format && owned.has(file.parentId!))
-            .map((file) => ({ ...file, sourcePath: documentSourcePath(root.name, paths.get(file.parentId!)!, file.name) })));
+            .map((file) => ({ ...file, sourcePath: documentSourcePath(root.name, paths.get(file.parentId!)!, file.name) })), documents);
 
-        const documents = await userDocuments(source.userId);
         const pendingRemoval = readPendingRemoval(source.pendingRemoval);
         const treeFileIds = new Set(tree.files.map((file) => file.id));
         const plan = planFullSync({
@@ -357,7 +455,8 @@ export async function runFullSync(sourceId: string, { attachOnly = false } = {},
             files,
             treeFileIds,
             documents,
-            kept: new Set(pendingRemoval.kept),
+            // Held by a stop or kept by the user: removed only by the user.
+            kept: new Set([...pendingRemoval.kept, ...pendingRemoval.pending]),
         });
         const documentCount = documents.filter((document) => document.sourceId === source.id).length;
 
@@ -375,55 +474,59 @@ export async function runFullSync(sourceId: string, { attachOnly = false } = {},
         ]);
 
         if (attachOnly) {
-            await applyPlan({ ...source, name: root.name }, { ...plan, create: [], remove: [], update: plan.update.map((update) => ({ ...update, content: null })) }, documentCount);
+            // A changed content is left to the next sync: its checksum and modifiedTime stay as they were read.
+            const update = plan.update.map((change) => change.content ? { ...change, content: null, modifiedTime: undefined } : change);
+            await applyPlan({ ...source, name: root.name }, { ...plan, create: [], remove: [], update }, documentCount);
             await prisma.knowledgeSource.update({
                 where: { id: source.id },
                 data: { syncingSince: null, lastSyncedAt: new Date(), lastSyncReport: plan.report },
             });
-            return plan.report;
+            return { report: plan.report };
         }
 
+        await confirmRemovals(drive, source, documents, plan);
         const { report, held } = await applyPlan({ ...source, name: root.name }, plan, documentCount);
-        // The kept documents whose file came back are synced again like the others.
-        const kept = pendingRemoval.kept.filter((id) => documents.some((document) =>
-            document.id === id && document.sourceId === source.id && document.sourceRef && !treeFileIds.has(document.sourceRef)));
         const now = new Date();
 
         await prisma.knowledgeSource.update({
             where: { id: source.id },
-            data: {
-                syncingSince: null,
-                lastSyncedAt: now,
-                lastFullSyncAt: now,
-                lastSyncReport: report,
-                syncError: held ? safetyStopMessage(held.length, documentCount) : null,
-                pendingRemoval: held || kept.length > 0 ? { pending: held ?? [], kept } : Prisma.DbNull,
-            },
+            data: { syncingSince: null, lastSyncedAt: now, lastFullSyncAt: now, lastSyncReport: report },
         });
+        // The held and kept documents whose file came back are synced again like the others.
+        await savePendingRemoval(source.id, held ?? [], (id) => documents.some((document) =>
+            document.id === id && document.sourceId === source.id && document.sourceRef !== null && !treeFileIds.has(document.sourceRef)), documentCount);
 
-        return report;
+        return { report };
     } catch (error) {
-        await recordSyncError(source.userId, [source.id], error);
-        return null;
+        return { failure: await recordSyncError(source.userId, [source.id], error) };
     }
 }
 
-async function fullSyncOfUser(userId: string, drive: DriveApi) {
+/** Every enabled source of the user; false when one has to run again (a missing folder does not count). */
+async function fullSyncOfUser(userId: string, drive: DriveApi): Promise<boolean> {
     const sources = await prisma.knowledgeSource.findMany({ where: { userId, syncEnabled: true }, select: { id: true } });
-    for (const { id } of sources) await runFullSync(id, {}, drive);
+    let done = true;
+    for (const { id } of sources) {
+        const result = await syncSource(id, false, drive);
+        if ("failure" in result && result.failure === "retry") done = false;
+    }
+    return done;
 }
 
 /**
  * The account's changes since the last run (Changes API), applied to the user's enabled sources. Without a cursor,
- * or with an expired one, a new cursor is taken and every source gets a full diff.
+ * or with an expired one, a new cursor is taken and every source gets a full diff. The cursor is kept only once
+ * everything it covers was applied: a failed sync reads the same changes again.
  */
 export async function runChanges(userId: string, drive: DriveApi = driveApi): Promise<void> {
     const connection = await prisma.googleDriveConnection.findUnique({ where: { userId }, select: { changesPageToken: true } });
     if (!connection || !(await prisma.knowledgeSource.count({ where: { userId, syncEnabled: true } }))) return;
 
     const restart = async () => {
-        await prisma.googleDriveConnection.update({ where: { userId }, data: { changesPageToken: await drive.getStartPageToken(userId) } });
-        await fullSyncOfUser(userId, drive);
+        const startPageToken = await drive.getStartPageToken(userId);
+        if (await fullSyncOfUser(userId, drive)) {
+            await prisma.googleDriveConnection.update({ where: { userId }, data: { changesPageToken: startPageToken } });
+        }
     };
 
     try {
@@ -461,7 +564,16 @@ export async function runChanges(userId: string, drive: DriveApi = driveApi): Pr
 async function applyChanges(userId: string, changes: DriveChange[], drive: DriveApi) {
     const sources = await prisma.knowledgeSource.findMany({
         where: { userId },
-        select: { id: true, userId: true, name: true, ownerProjectId: true, syncEnabled: true, pendingRemoval: true },
+        select: {
+            id: true,
+            userId: true,
+            name: true,
+            ownerProjectId: true,
+            syncEnabled: true,
+            pendingRemoval: true,
+            removalWindowStart: true,
+            removalWindowCount: true,
+        },
     });
     const enabled = new Map(sources.filter((source) => source.syncEnabled).map((source) => [source.id, source]));
     const entries = await prisma.knowledgeSourceFolder.findMany({ where: { source: { userId } } });
@@ -476,17 +588,23 @@ async function applyChanges(userId: string, changes: DriveChange[], drive: Drive
     const addReport = (sourceId: string, report: SyncReport) => reports.set(sourceId, addReports(reports.get(sourceId) ?? emptyReport(), report));
 
     for (const [sourceId, source] of enabled) {
+        // Held by a stop or kept by the user: removed only by the user.
+        const { pending, kept } = readPendingRemoval(source.pendingRemoval);
+        const decided = new Set([...pending, ...kept]);
         const routed = routing.files.filter((file) => file.sourceId === sourceId);
-        const removals = documents.filter((document) => document.sourceId === sourceId && routing.removals.includes(document.id)).map((document) => document.id);
+        const removals = documents
+            .filter((document) => document.sourceId === sourceId && routing.removals.includes(document.id) && !decided.has(document.id))
+            .map((document) => document.id);
         if (routed.length === 0 && removals.length === 0) continue;
 
-        const items = await withChecksums(drive, userId, routed.map((file) => file.item));
+        // Read again: the previous source's plan may have changed them.
+        const current = await userDocuments(userId);
+        const items = await withChecksums(drive, userId, routed.map((file) => file.item), current);
         const plan = planChangedFiles({
             sourceId,
             sourceName: source.name,
             files: routed.map((file, index) => ({ item: items[index]!, folderPath: file.folderPath })),
-            // Read again: the previous source's plan may have changed them.
-            documents: await userDocuments(userId),
+            documents: current,
         });
         plan.remove = removals;
         plan.report.removed = removals.length;
@@ -495,23 +613,22 @@ async function applyChanges(userId: string, changes: DriveChange[], drive: Drive
         const { report, held } = await applyPlan(source, plan, documentCount);
         addReport(sourceId, report);
 
-        if (held) {
-            const pendingRemoval = readPendingRemoval(source.pendingRemoval);
-            const pending = [...new Set([...pendingRemoval.pending, ...held])];
-            await prisma.knowledgeSource.update({
-                where: { id: sourceId },
-                data: { pendingRemoval: { pending, kept: pendingRemoval.kept }, syncError: safetyStopMessage(pending.length, documentCount) },
-            });
-        }
+        // The documents removed meanwhile are gone from the list: still missing is still present.
+        if (held) await savePendingRemoval(sourceId, held, () => true, documentCount);
     }
 
     for (const [sourceId, report] of reports) {
         await prisma.knowledgeSource.update({ where: { id: sourceId }, data: { lastSyncReport: report } });
     }
 
+    let failed = false;
     for (const sourceId of routing.resync) {
-        if (enabled.has(sourceId)) await runFullSync(sourceId, {}, drive);
+        if (!enabled.has(sourceId)) continue;
+        const result = await syncSource(sourceId, false, drive);
+        if ("failure" in result && result.failure === "retry") failed = true;
     }
+
+    if (failed) throw new Error("Drive sync: a full diff failed, the changes will be read again.");
 }
 
 /**
@@ -526,6 +643,9 @@ export async function removeSource(userId: string, sourceId: string, { keepDocum
     const enclosing = enclosingSourceId(source.id, rootEntries);
 
     if (enclosing) {
+        // Held by a stop or kept by the user: out of sync rather than given to a source that would remove them.
+        const { pending, kept } = readPendingRemoval(source.pendingRemoval);
+        await prisma.document.updateMany({ where: { sourceId: source.id, id: { in: [...pending, ...kept] } }, data: { sourceId: null } });
         await prisma.document.updateMany({ where: { sourceId: source.id }, data: { sourceId: enclosing } });
     } else if (!keepDocuments) {
         const documents = await prisma.document.findMany({ where: { sourceId: source.id }, select: { id: true } });

@@ -289,6 +289,9 @@ model Document {
   // removed with its documents kept (no longer synced).
   sourceId       String?
   source         KnowledgeSource? @relation(fields: [sourceId], references: [id], onDelete: SetNull)
+  // Drive's modifiedTime of the file when its checksum was read: a file Drive gives no checksum for is not downloaded
+  // again while it is unchanged.
+  sourceModifiedTime String?
 
   chunks         Chunk[]
   indexingJobs   IndexingJob[]
@@ -370,6 +373,9 @@ model KnowledgeSource {
   // PendingRemoval: { pending, kept } document ids: the removals a safety stop held for the user's decision, and those
   // the user chose to keep.
   pendingRemoval  Json?
+  // The documents the syncs removed since removalWindowStart (24 hours): counted by the safety stop.
+  removalWindowStart DateTime?
+  removalWindowCount Int     @default(0)
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 

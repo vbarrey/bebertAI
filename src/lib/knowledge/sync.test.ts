@@ -12,10 +12,13 @@ import {
     owningEntry,
     planChangedFiles,
     planFullSync,
+    recentRemovals,
     routeChanges,
     type FolderEntry,
     type SyncDocument,
 } from "./sync";
+
+const T = "2027-01-01T00:00:00Z";
 
 function item(id: string, data: Partial<DriveItem> = {}): DriveItem {
     return {
@@ -26,7 +29,7 @@ function item(id: string, data: Partial<DriveItem> = {}): DriveItem {
         format: "PDF",
         size: 10,
         checksum: `sum-${id}`,
-        modifiedTime: "2027-01-01T00:00:00Z",
+        modifiedTime: T,
         parentId: "root",
         trashed: false,
         driveId: null,
@@ -62,9 +65,9 @@ describe("full diff", () => {
 
         assert.deepEqual(plan.create.map((created) => created.id), ["new"]);
         assert.deepEqual(plan.update, [
-            { documentId: "changed", sourceId: "S", displayName: "changed.pdf", sourcePath: "Archive", content: { checksum: "sum-changed-v2", fileSize: 20 } },
-            { documentId: "renamed", sourceId: "S", displayName: "Rapport.pdf", sourcePath: "Archive", content: null },
-            { documentId: "moved", sourceId: "S", displayName: "moved.pdf", sourcePath: "Archive/RH 8", content: null },
+            { documentId: "changed", sourceId: "S", displayName: "changed.pdf", sourcePath: "Archive", content: { checksum: "sum-changed-v2", fileSize: 20 }, modifiedTime: T },
+            { documentId: "renamed", sourceId: "S", displayName: "Rapport.pdf", sourcePath: "Archive", content: null, modifiedTime: T },
+            { documentId: "moved", sourceId: "S", displayName: "moved.pdf", sourcePath: "Archive/RH 8", content: null, modifiedTime: T },
         ]);
         assert.deepEqual(plan.remove, ["gone", "trashed"]);
         assert.deepEqual(plan.report, { added: 1, updated: 1, moved: 2, removed: 2, unchanged: 1, skipped: 0, errors: 0 });
@@ -92,7 +95,7 @@ describe("full diff", () => {
             kept: new Set(),
         });
 
-        assert.deepEqual(plan.update, [{ documentId: "imported", sourceId: "S", displayName: "imported.pdf", sourcePath: "Archive", content: null }]);
+        assert.deepEqual(plan.update, [{ documentId: "imported", sourceId: "S", displayName: "imported.pdf", sourcePath: "Archive", content: null, modifiedTime: T }]);
         assert.equal(plan.create.length, 0);
         assert.equal(plan.report.unchanged, 1);
     });
@@ -122,6 +125,20 @@ describe("safety stop", () => {
         assert.equal(exceedsSafetyLimit(20, 200), false);
         assert.equal(exceedsSafetyLimit(21, 200), true);
         assert.equal(exceedsSafetyLimit(5, 5), false);
+    });
+
+    it("counts the removals of the last 24 hours with the new ones", () => {
+        // 60 documents lose 5 a minute: the fourth batch makes 20 of the 60 there were.
+        assert.equal(exceedsSafetyLimit(5, 50, 10), false);
+        assert.equal(exceedsSafetyLimit(5, 45, 15), true);
+        assert.equal(exceedsSafetyLimit(0, 45, 15), false);
+    });
+
+    it("forgets the removals older than 24 hours", () => {
+        const now = new Date("2027-01-02T12:00:00Z");
+        assert.equal(recentRemovals({ removalWindowStart: new Date("2027-01-02T00:00:00Z"), removalWindowCount: 7 }, now), 7);
+        assert.equal(recentRemovals({ removalWindowStart: new Date("2027-01-01T11:00:00Z"), removalWindowCount: 7 }, now), 0);
+        assert.equal(recentRemovals({ removalWindowStart: null, removalWindowCount: 0 }, now), 0);
     });
 });
 
@@ -191,7 +208,31 @@ describe("change routing", () => {
     it("removes the document of a file deleted, trashed or moved out of every source", () => {
         assert.deepEqual(route({ fileId: "child-doc", removed: true, item: null }).removals, ["d-child"]);
         assert.deepEqual(route({ fileId: "parent-doc", removed: false, item: item("parent-doc", { trashed: true }) }).removals, ["d-parent"]);
-        assert.deepEqual(route({ fileId: "parent-doc", removed: false, item: item("parent-doc", { parentId: "elsewhere" }) }).removals, ["d-parent"]);
+    });
+
+    it("never removes a live file whose folder the index does not know: its source's full diff decides", () => {
+        // Moved out of every source, or into a folder created in the same batch.
+        const movedOut = route({ fileId: "parent-doc", removed: false, item: item("parent-doc", { parentId: "elsewhere" }) });
+        assert.deepEqual(movedOut.removals, []);
+        assert.deepEqual(movedOut.resync, ["P"]);
+
+        const intoNewFolder = route(
+            { fileId: "new-folder", removed: false, item: folder("new-folder", "c1") },
+            { fileId: "child-doc", removed: false, item: item("child-doc", { parentId: "new-folder" }) },
+        );
+        assert.deepEqual(intoNewFolder.removals, []);
+        assert.ok(intoNewFolder.resync.includes("C"));
+    });
+
+    it("leaves the removals of a resynced source to its full diff, and removes nothing of a source whose root is gone", () => {
+        const resynced = route(
+            { fileId: "x", removed: false, item: folder("x", "archive") },
+            { fileId: "parent-doc", removed: true, item: null },
+        );
+        assert.deepEqual(resynced.removals, []);
+
+        const rootGone = route({ fileId: "c", removed: true, item: null }, { fileId: "child-doc", removed: true, item: null });
+        assert.deepEqual(rootGone.removals, []);
     });
 
     it("ignores the files out of every source, and the documents added by hand", () => {

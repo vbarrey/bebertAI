@@ -75,7 +75,8 @@ async function driveRequest(userId: string, path: string, parameters: Record<str
 
         throw new GoogleDriveApiError(
             response.status,
-            `Google Drive : ${response.status} ${body?.error?.message ?? response.statusText}`,
+            // The parameter at fault, when Drive names it: "Invalid Value (pageToken)".
+            `Google Drive : ${response.status} ${body?.error?.message ?? response.statusText}${body?.error?.errors?.[0]?.location ? ` (${body.error.errors[0].location})` : ""}`,
         );
     }
 
@@ -207,6 +208,8 @@ export type DriveTree = {
  */
 export async function listDriveTree(userId: string, rootId: string): Promise<DriveTree> {
     const tree: DriveTree = { folders: [{ id: rootId, parentId: null, path: "" }], files: [] };
+    // An item with several parents in the tree is listed once: its first parent walked wins.
+    const seen = new Set([rootId]);
 
     // Breadth first: the folders array grows while it is walked.
     for (let index = 0; index < tree.folders.length; index++) {
@@ -217,6 +220,9 @@ export async function listDriveTree(userId: string, rootId: string): Promise<Dri
             const page = await listDriveFolder(userId, folder.id, pageToken);
 
             for (const item of page.items) {
+                if (seen.has(item.id)) continue;
+                seen.add(item.id);
+
                 if (item.isFolder) {
                     tree.folders.push({ id: item.id, parentId: folder.id, path: folder.path ? `${folder.path}/${item.name}` : item.name });
                 } else {
@@ -256,7 +262,7 @@ export type DriveChangesPage = {
 
 /**
  * One page of the account's changes since `pageToken`, My Drive and shared drives. An expired or invalid token
- * answers a GoogleDriveApiError 400 or 410 (isExpiredPageToken).
+ * answers a GoogleDriveApiError 410, or 400 naming the page token (isExpiredPageToken).
  */
 export async function listChanges(userId: string, pageToken: string): Promise<DriveChangesPage> {
     const page = await driveFetch<{
@@ -283,7 +289,7 @@ export async function listChanges(userId: string, pageToken: string): Promise<Dr
 }
 
 export function isExpiredPageToken(error: unknown) {
-    return error instanceof GoogleDriveApiError && (error.status === 400 || error.status === 410);
+    return error instanceof GoogleDriveApiError && (error.status === 410 || (error.status === 400 && /page ?token/i.test(error.message)));
 }
 
 // Content of a file, streamed from Drive.
