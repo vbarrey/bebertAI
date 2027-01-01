@@ -304,6 +304,9 @@ export function Chat({ conversationId, title: initialTitle, messages, providersM
     }
   }
 
+  // A question typed in the input, or suggested by the last answer.
+  const ask = (message: string) => send(message, chatMessages, files.filter((file) => !file.error));
+
   return (
     <MotionConfig reducedMotion="user">
       <FileDropZone className="flex min-h-0 flex-1 flex-col" onFiles={addFiles}>
@@ -317,12 +320,13 @@ export function Chat({ conversationId, title: initialTitle, messages, providersM
           isStreaming={isStreaming}
           hasIndexedDocuments={hasIndexedDocuments}
           onAskAgain={askAgain}
+          onAsk={(question) => void ask(question)}
         />
         <ChatInput
           key={refusedQuestion}
           conversationId={conversationId}
           initialMessage={refusedQuestion}
-          onSendMessage={(message) => send(message, chatMessages, files.filter((file) => !file.error))}
+          onSendMessage={ask}
           onStop={() => abortRef.current?.abort()}
           isStreaming={isStreaming}
           providersModels={providersModels}

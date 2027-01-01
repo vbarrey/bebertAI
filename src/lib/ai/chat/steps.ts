@@ -8,7 +8,7 @@ export const CHAT_STEPS = {
   SEARCHING_IMAGES: "Recherche d'images",
   LISTING: "Liste des documents",
   READING: "Lecture",
-  // validate_block.
+  // validate_block, and get_block_spec labelled « Mise en page « <bloc> » ».
   LAYOUT: "Mise en page",
   // view_file, labelled « A regardé <nom> ».
   VIEWING: "Lecture d'un fichier joint",

@@ -13,6 +13,11 @@ const text = (max: number) => z.string().trim().min(1).max(max);
 const documentId = z.string().regex(/^[\w-]{1,64}$/, "Identifiant de document invalide");
 const page = z.number().int().min(1).max(100_000);
 const title = text(120).optional();
+// An image shows its thumbnail.
+const kind = z.enum(["image", "text"]).optional();
+const documentRef = z.strictObject({ documentId, name: text(200), page: page.optional() });
+const pageRef = z.strictObject({ documentId, page: page.optional(), caption: text(200).optional() });
+const fraction = z.number().min(0).max(1);
 
 const gallery = z.strictObject({
   type: z.literal("gallery"),
@@ -40,8 +45,7 @@ const documents = z.strictObject({
     name: text(200),
     page: page.optional(),
     excerpt: text(400).optional(),
-    // An image shows its thumbnail.
-    kind: z.enum(["image", "text"]).optional(),
+    kind,
   })).min(1).max(12),
 });
 
@@ -55,10 +59,165 @@ const comparison = z.strictObject({
   { message: "Chaque ligne doit avoir autant de valeurs que de colonnes", path: ["rows"] },
 );
 
-export const BLOCK_SCHEMA = z.discriminatedUnion("type", [gallery, timeline, documents, comparison]);
+const quote = z.strictObject({
+  type: z.literal("quote"),
+  text: text(600),
+  documentId,
+  name: text(200),
+  page: page.optional(),
+  kind,
+});
+
+const pageZoom = z.strictObject({
+  type: z.literal("page_zoom"),
+  documentId,
+  page: page.optional(),
+  caption: text(200).optional(),
+  // The area to show, in fractions of the image from its top left corner.
+  box: z.strictObject({ x: fraction, y: fraction, width: fraction.positive(), height: fraction.positive() })
+    .refine((box) => box.x + box.width <= 1 && box.y + box.height <= 1, { message: "La zone doit rester dans la page" })
+    .optional(),
+});
+
+const people = z.strictObject({
+  type: z.literal("people"),
+  title,
+  items: z.array(z.strictObject({
+    name: text(120),
+    role: text(120).optional(),
+    dates: text(60).optional(),
+    unit: text(120).optional(),
+    text: text(400).optional(),
+    documents: z.array(documentRef).max(5).optional(),
+  })).min(1).max(12),
+});
+
+const chart = z.strictObject({
+  type: z.literal("chart"),
+  title,
+  kind: z.enum(["bar", "line"]),
+  unit: text(20).optional(),
+  labels: z.array(text(40)).min(2).max(24),
+  series: z.array(z.strictObject({ name: text(60), values: z.array(z.number().min(-1e12).max(1e12)) })).min(1).max(2),
+}).refine(
+  (block) => block.series.every((series) => series.values.length === block.labels.length),
+  { message: "Chaque série doit avoir autant de valeurs que de libellés", path: ["series"] },
+);
+
+const steps = z.strictObject({
+  type: z.literal("steps"),
+  title,
+  items: z.array(z.strictObject({
+    title: text(120),
+    text: text(400).optional(),
+    status: z.enum(["done", "current", "todo"]).optional(),
+  })).min(2).max(12),
+});
+
+const callout = z.strictObject({
+  type: z.literal("callout"),
+  tone: z.enum(["note", "warning", "uncertain"]),
+  title,
+  text: text(600),
+});
+
+const suggestions = z.strictObject({
+  type: z.literal("suggestions"),
+  items: z.array(text(120)).min(1).max(4),
+});
+
+const comparePages = z.strictObject({
+  type: z.literal("compare_pages"),
+  title,
+  left: pageRef,
+  right: pageRef,
+});
+
+export const BLOCK_SCHEMA = z.discriminatedUnion("type", [
+  gallery, timeline, documents, comparison, quote, pageZoom, people, chart, steps, callout, suggestions, comparePages,
+]);
 
 export type Block = z.infer<typeof BLOCK_SCHEMA>;
-export type BlockOf<T extends Block["type"]> = Extract<Block, { type: T }>;
+export type BlockType = Block["type"];
+export type BlockOf<T extends BlockType> = Extract<Block, { type: T }>;
+
+/**
+ * Each block: when to use it and its shape, one line of the prompt; with its JSON schema and example, the answer of
+ * the agent's get_block_spec tool. The tests check each example against its schema.
+ */
+export const BLOCK_SPECS: { [T in BlockType]: { use: string; shape: string; example: BlockOf<T> } } = {
+  gallery: {
+    use: "montrer des images",
+    shape: "{title?, items: {documentId, caption?}[1..12]}",
+    example: { type: "gallery", title: "Chars", items: [{ documentId: "ID", caption: "Char Renault FT" }] },
+  },
+  timeline: {
+    use: "des événements datés",
+    shape: "{title?, items: {date, title, text?, documentId?, page?}[2..30]}",
+    example: { type: "timeline", items: [{ date: "6 juin 1944", title: "Débarquement", documentId: "ID", page: 3 }, { date: "8 mai 1945", title: "Capitulation" }] },
+  },
+  documents: {
+    use: "orienter vers plusieurs documents",
+    shape: `{title?, items: {documentId, name, page?, excerpt?, kind?: "image"|"text"}[1..12]}`,
+    example: { type: "documents", items: [{ documentId: "ID", name: "Rapport.pdf", page: 2, excerpt: "…", kind: "text" }] },
+  },
+  comparison: {
+    use: "comparer en tableau",
+    shape: "{title?, columns: {label}[2..4], rows: {label, values: string[une par colonne]}[1..20]}",
+    example: { type: "comparison", columns: [{ label: "A" }, { label: "B" }], rows: [{ label: "Prix", values: ["10 €", "12 €"] }] },
+  },
+  quote: {
+    use: "citer mot pour mot un passage clé",
+    shape: `{text (passage exact), documentId, name, page?, kind?: "image"|"text"}`,
+    example: { type: "quote", text: "Le régiment quitte Verdun à l'aube.", documentId: "ID", name: "Journal de marche.pdf", page: 12 },
+  },
+  page_zoom: {
+    use: "montrer une zone d'une image (PNG, JPEG)",
+    shape: "{documentId, page?, caption?, box?: {x, y, width, height} en fractions 0..1 depuis le coin haut gauche}",
+    example: { type: "page_zoom", documentId: "ID", caption: "La signature", box: { x: 0.55, y: 0.8, width: 0.4, height: 0.15 } },
+  },
+  people: {
+    use: "présenter des personnes",
+    shape: "{title?, items: {name, role?, dates?, unit?, text?, documents?: {documentId, name, page?}[0..5]}[1..12]}",
+    example: { type: "people", items: [{ name: "Jean Dupont", role: "Sergent", dates: "1890–1916", unit: "151e RI", text: "Cité à l'ordre du régiment.", documents: [{ documentId: "ID", name: "Fiche matricule.pdf", page: 1 }] }] },
+  },
+  chart: {
+    use: "des chiffres à comparer ou à suivre dans le temps",
+    shape: `{title?, kind: "bar"|"line", unit?, labels: string[2..24], series: {name, values: number[un par label]}[1..2]}`,
+    example: { type: "chart", title: "Effectifs", kind: "bar", unit: "hommes", labels: ["1914", "1915", "1916"], series: [{ name: "Régiment", values: [3200, 2100, 1800] }] },
+  },
+  steps: {
+    use: "une marche à suivre, des étapes",
+    shape: `{title?, items: {title, text?, status?: "done"|"current"|"todo"}[2..12]}`,
+    example: { type: "steps", items: [{ title: "Demander l'acte", status: "done" }, { title: "Attendre la réponse", text: "Environ un mois.", status: "current" }, { title: "Archiver", status: "todo" }] },
+  },
+  callout: {
+    use: "une mise en garde, une incertitude, une remarque",
+    shape: `{tone: "note"|"warning"|"uncertain", title?, text}`,
+    example: { type: "callout", tone: "uncertain", title: "Date incertaine", text: "L'OCR lit 1914 ou 1944." },
+  },
+  suggestions: {
+    use: "proposer des questions de suite, à la fin de la réponse",
+    shape: "{items: string[1..4] de 120 caractères au plus}",
+    example: { type: "suggestions", items: ["Quelles batailles a-t-il faites ?", "Montre-moi sa fiche matricule"] },
+  },
+  compare_pages: {
+    use: "mettre deux images côte à côte",
+    shape: "{title?, left: {documentId, page?, caption?}, right: {documentId, page?, caption?}}",
+    example: { type: "compare_pages", left: { documentId: "ID", caption: "Avant" }, right: { documentId: "ID2", caption: "Après" } },
+  },
+};
+
+export const BLOCK_TYPES = Object.keys(BLOCK_SPECS) as [BlockType, ...BlockType[]];
+
+/** The full description of a block for the agent: its use, shape, JSON schema and an example. */
+export function blockSpec(type: BlockType): string {
+  const { use, shape, example } = BLOCK_SPECS[type];
+  const schema = BLOCK_SCHEMA.options.find((option) => option.shape.type.value === type)!;
+  const json: Record<string, unknown> = z.toJSONSchema(schema, { io: "input" });
+  delete json.$schema;
+  return `Bloc ${type}, pour ${use} : ${shape}\nSchéma JSON : ${JSON.stringify(json)}\nExemple (remplace les ID par ceux des outils) : ${JSON.stringify(example)}`;
+}
 
 /** The block of this JSON, or its errors in French ("items.0.documentId : …"). */
 export function parseBlock(json: string): { block: Block; errors?: never } | { block?: never; errors: string[] } {

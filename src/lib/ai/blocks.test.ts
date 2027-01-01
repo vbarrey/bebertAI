@@ -1,13 +1,22 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { documentHref, parseBlock, splitBlocks } from "./blocks";
+import { BLOCK_INSTRUCTIONS } from "./agent/prompt";
+import { BLOCK_SCHEMA, BLOCK_SPECS, BLOCK_TYPES, blockSpec, documentHref, parseBlock, splitBlocks } from "./blocks";
 
 const valid = {
   gallery: { type: "gallery", title: "Chars", items: [{ documentId: "d1", caption: "Char" }, { documentId: "d2" }] },
   timeline: { type: "timeline", items: [{ date: "juin 1944", title: "Débarquement", documentId: "d1", page: 3 }, { date: "1945", title: "Fin" }] },
   documents: { type: "documents", items: [{ documentId: "d1", name: "Rapport.pdf", page: 2, excerpt: "…", kind: "text" }] },
   comparison: { type: "comparison", columns: [{ label: "A" }, { label: "B" }], rows: [{ label: "Prix", values: ["10 €", "12 €"] }] },
+  quote: { type: "quote", text: "Le régiment quitte Verdun.", documentId: "d1", name: "Journal.pdf", page: 4, kind: "text" },
+  page_zoom: { type: "page_zoom", documentId: "d1", caption: "Signature", box: { x: 0.5, y: 0.8, width: 0.5, height: 0.2 } },
+  people: { type: "people", title: "Soldats", items: [{ name: "Jean Dupont", role: "Sergent", dates: "1890–1916", unit: "151e RI", text: "…", documents: [{ documentId: "d1", name: "Fiche.pdf", page: 1 }] }, { name: "Paul Martin" }] },
+  chart: { type: "chart", kind: "line", unit: "hommes", labels: ["1914", "1915"], series: [{ name: "A", values: [3200, 2100] }, { name: "B", values: [-1, 0.5] }] },
+  steps: { type: "steps", items: [{ title: "Demander", status: "done" }, { title: "Attendre", text: "Un mois.", status: "current" }, { title: "Archiver" }] },
+  callout: { type: "callout", tone: "uncertain", title: "Date incertaine", text: "L'OCR lit 1914 ou 1944." },
+  suggestions: { type: "suggestions", items: ["Et après ?"] },
+  compare_pages: { type: "compare_pages", left: { documentId: "d1", caption: "Avant" }, right: { documentId: "d2", page: 2 } },
 };
 
 const errorsOf = (value: unknown) => parseBlock(JSON.stringify(value)).errors;
@@ -34,6 +43,43 @@ describe("blocks", () => {
     // An id is a path segment, never a path.
     assert.ok(errorsOf({ type: "gallery", items: [{ documentId: "../admin" }] }));
     assert.deepEqual(parseBlock("{"), { errors: ["JSON invalide"] });
+  });
+
+  it("rejects what breaks the newer schemas", () => {
+    assert.ok(errorsOf({ ...valid.quote, text: "x".repeat(601) }));
+    assert.ok(errorsOf({ ...valid.quote, url: "https://x" }));
+    // A box stays in the page, in fractions.
+    assert.deepEqual(errorsOf({ ...valid.page_zoom, box: { x: 0.8, y: 0, width: 0.5, height: 0.5 } }), ["box : La zone doit rester dans la page"]);
+    assert.ok(errorsOf({ ...valid.page_zoom, box: { x: 0, y: 0, width: 0, height: 0.5 } }));
+    assert.ok(errorsOf({ ...valid.page_zoom, box: { x: 10, y: 10, width: 100, height: 100 } }));
+    assert.ok(errorsOf({ ...valid.page_zoom, chunkId: "c1" }));
+    assert.ok(errorsOf({ ...valid.people, items: [] }));
+    assert.ok(errorsOf({ ...valid.people, items: [{ name: "A", documents: Array.from({ length: 6 }, () => ({ documentId: "d", name: "n" })) }] }));
+    assert.ok(errorsOf({ ...valid.people, items: [{ name: "A", documents: [{ documentId: "../x", name: "n" }] }] }));
+    // A value per label, one or two series.
+    assert.deepEqual(errorsOf({ ...valid.chart, series: [{ name: "A", values: [1] }] }), ["series : Chaque série doit avoir autant de valeurs que de libellés"]);
+    assert.ok(errorsOf({ ...valid.chart, series: [...valid.chart.series, { name: "C", values: [1, 2] }] }));
+    assert.ok(errorsOf({ ...valid.chart, labels: ["1914"], series: [{ name: "A", values: [1] }] }));
+    assert.ok(errorsOf({ ...valid.chart, kind: "pie" }));
+    assert.ok(errorsOf({ ...valid.chart, series: [{ name: "A", values: ["1", "2"] }] }));
+    assert.ok(errorsOf({ ...valid.steps, items: [{ title: "Seul" }] }));
+    assert.ok(errorsOf({ ...valid.steps, items: [{ title: "A", status: "late" }, { title: "B" }] }));
+    assert.ok(errorsOf({ ...valid.callout, tone: "danger" }));
+    assert.ok(errorsOf({ type: "callout", tone: "note" }));
+    assert.ok(errorsOf({ type: "suggestions", items: [] }));
+    assert.ok(errorsOf({ type: "suggestions", items: ["a", "b", "c", "d", "e"] }));
+    assert.ok(errorsOf({ type: "suggestions", items: ["x".repeat(121)] }));
+    assert.ok(errorsOf({ ...valid.compare_pages, right: undefined }));
+    assert.ok(errorsOf({ ...valid.compare_pages, left: { documentId: "d1", src: "https://x" } }));
+  });
+
+  it("each block has a spec whose example is valid, in the one-line prompt and in get_block_spec", () => {
+    assert.deepEqual(BLOCK_TYPES, BLOCK_SCHEMA.options.map((option) => option.shape.type.value));
+    for (const type of BLOCK_TYPES) {
+      assert.deepEqual(parseBlock(JSON.stringify(BLOCK_SPECS[type].example)).errors, undefined, type);
+      assert.match(BLOCK_INSTRUCTIONS, new RegExp(`^- ${type}, pour `, "m"));
+      assert.match(blockSpec(type), /"additionalProperties":false/);
+    }
   });
 
   it("splits an answer around its valid blocks, an invalid one stays a code block", () => {

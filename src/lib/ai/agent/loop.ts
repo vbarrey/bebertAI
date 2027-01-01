@@ -43,6 +43,8 @@ function stepOf(call: ToolCall, readDocuments: Set<string>): AgentStep {
       };
     case "validate_block":
       return { key: "LAYOUT", label: "Mise en page" };
+    case "get_block_spec":
+      return { key: "LAYOUT", label: typeof call.input.type === "string" ? `Mise en page « ${shorten(call.input.type)} »` : "Mise en page" };
     case "read_document": {
       // The documents read so far, and this one unless it was read already.
       const count = readDocuments.size + (readDocuments.has(String(call.input.id)) ? 0 : 1);

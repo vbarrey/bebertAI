@@ -10,7 +10,7 @@ import { Markdown, SafeLink } from "@/components/ui/markdown";
 import { citedSource, citedSources, linkCitations, stripDocumentFrames } from "@/lib/ai/chat/citations";
 import type { ChatSource } from "@/lib/ai/types";
 import { splitBlocks } from "@/lib/ai/blocks";
-import { ChatBlock, PendingBlock } from "./ChatBlocks";
+import { ChatBlock, PendingBlock, type Ask } from "./ChatBlocks";
 import { ChatBebert } from "./ChatProgress";
 
 const MAX_NAME_LENGTH = 28;
@@ -50,12 +50,17 @@ function SourceHoverCard({ source, number, children }: { source: ChatSource; num
 
 /**
  * The answer, its citations of sources ("[2]", "Extrait 3") linked to them: a numbered mark, or the cited words,
- * that opens the document and shows the excerpt on hover.
+ * that opens the document and shows the excerpt on hover. `ask`, for the last answer only, shows its suggestions.
  */
-export function AnswerMarkdown({ content, sources = [], streaming = false }: { content: string; sources?: ChatSource[]; streaming?: boolean }) {
+export function AnswerMarkdown({ content, sources = [], streaming = false, ask }: {
+  content: string;
+  sources?: ChatSource[];
+  streaming?: boolean;
+  ask?: Ask;
+}) {
   // Its blocks (lib/ai/blocks.ts) between its Markdown parts.
   return splitBlocks(content, { streaming }).map((segment, index) =>
-    segment.kind === "block" ? <ChatBlock key={index} block={segment.block} />
+    segment.kind === "block" ? <ChatBlock key={index} block={segment.block} ask={ask} />
     : segment.kind === "pending" ? <PendingBlock key={index} />
     : <CitedMarkdown key={index} content={segment.text} sources={sources} />);
 }

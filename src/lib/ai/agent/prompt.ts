@@ -1,16 +1,13 @@
 import type { Message } from "@/lib/ai/types";
 import type { ToolMessage } from "@/lib/ai/tools";
 import { unframe, withRagContext } from "@/lib/rag/context";
-import { BLOCK_LANGUAGE } from "@/lib/ai/blocks";
+import { BLOCK_LANGUAGE, BLOCK_SPECS } from "@/lib/ai/blocks";
 
 export { formatExcerpts, unframe } from "@/lib/rag/context";
 
-/** The blocks of lib/ai/blocks.ts, for the agent and the classic answer: short, it goes with every question. */
-export const BLOCK_INSTRUCTIONS = `Mise en page, facultative (le Markdown reste la règle) : un bloc de code \`\`\`${BLOCK_LANGUAGE} contenant un seul objet JSON est affiché sous une forme dédiée. Texte brut seulement, sans lien ni URL ; documentId : l'id d'un document donné par le contexte ou les outils. title est facultatif, aucune autre clé.
-- gallery, pour montrer des images : {"type":"gallery","title":"Chars","items":[{"documentId":"…","caption":"Char Renault FT"}]} (1 à 12)
-- timeline, pour des événements datés : {"type":"timeline","items":[{"date":"juin 1944","title":"Débarquement","text":"…","documentId":"…","page":3}]} (2 à 30 ; text, documentId, page facultatifs)
-- documents, pour orienter vers plusieurs documents : {"type":"documents","items":[{"documentId":"…","name":"Rapport.pdf","page":2,"excerpt":"…","kind":"text"}]} (1 à 12 ; kind "image" pour une image)
-- comparison, pour comparer : {"type":"comparison","columns":[{"label":"A"},{"label":"B"}],"rows":[{"label":"Prix","values":["10 €","12 €"]}]} (2 à 4 colonnes, autant de valeurs que de colonnes)`;
+/** The blocks of lib/ai/blocks.ts, one line each, for the agent and the classic answer: it goes with every question. */
+export const BLOCK_INSTRUCTIONS = `Mise en page, facultative (le Markdown reste la règle) : un bloc de code \`\`\`${BLOCK_LANGUAGE} contenant un seul objet JSON {"type":"<bloc>", …} est affiché sous une forme dédiée. Texte brut seulement, sans lien ni URL ; documentId : l'id d'un document donné par le contexte ou les outils, jamais inventé. Aucune autre clé que celles-ci (? = facultatif, [min..max] = nombre d'éléments) :
+${Object.entries(BLOCK_SPECS).map(([type, { use, shape }]) => `- ${type}, pour ${use} : ${shape}`).join("\n")}`;
 
 export const AGENT_INSTRUCTIONS = `Outils : tu peux chercher dans les documents de l'utilisateur (search), les lister (list_documents) et en lire un passage (read_document).
 Quand l'utilisateur veut seulement voir des images (« montre-moi des photos de… »), appelle search_image plutôt que search, puis montre celles que tu retiens dans un bloc gallery.
@@ -23,7 +20,7 @@ Ce sont des passages de documents plus longs : la fin d'un extrait n'est pas la 
 Cite les extraits utilisés avec leur numéro entre crochets, juste après l'information qu'ils appuient : [1], ou [2][3].
 Si rien de pertinent n'a été trouvé, dis-le clairement et ne cite aucun extrait.
 ${BLOCK_INSTRUCTIONS}
-En cas de doute sur un bloc, vérifie-le avec validate_block avant de l'écrire.`;
+Avant d'utiliser un bloc dont tu n'es pas sûr, appelle get_block_spec pour son schéma et un exemple, puis vérifie-le avec validate_block avant de l'écrire.`;
 
 /** A list of documents (one line each), framed as data. */
 export function formatDocumentList(lines: string[]): string {

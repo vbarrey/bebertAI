@@ -10,7 +10,7 @@ import { documentFilter, documentScopeWhere, getConversationScope } from "@/lib/
 import { searchDocuments, type PipelineModel } from "@/lib/rag/retrieval/search";
 import { formatDocumentList, formatExcerpts } from "./prompt";
 import { viewAttachment } from "@/lib/attachments/attachments";
-import { BLOCK_LANGUAGE, parseBlock } from "@/lib/ai/blocks";
+import { BLOCK_LANGUAGE, BLOCK_TYPES, blockSpec, parseBlock } from "@/lib/ai/blocks";
 
 // About 6 000 tokens of French text: what read_document returns at most.
 export const TOOL_RESULT_MAX_CHARS = 24_000;
@@ -103,6 +103,9 @@ const inputs = {
     limite: z.number().int().min(1).max(MAX_IMAGES).default(8).describe("Nombre d'images au plus."),
     projet: filters.projet,
   }),
+  get_block_spec: z.object({
+    type: z.enum(BLOCK_TYPES).describe("Le type du bloc."),
+  }),
   validate_block: z.object({
     block: z.string().min(1).max(20_000).describe(`Le JSON du bloc, sans la clôture \`\`\`${BLOCK_LANGUAGE}.`),
   }),
@@ -118,7 +121,8 @@ const descriptions: Record<ToolName, string> = {
   list_documents: "Liste les documents de l'utilisateur (identifiant, nom, format, date d'import, projets), filtrés et triés.",
   read_document: "Lit la suite d'un document, à partir d'une page ou autour d'un extrait déjà donné. Renvoie des extraits numérotés à citer.",
   search_image: "Cherche des images (photos, schémas, scans) parmi les documents de l'utilisateur, quand il veut voir des images plutôt qu'une réponse documentée. Renvoie pour chaque image son identifiant, son nom et une courte description ; rien n'est montré à l'utilisateur : affiche celles que tu retiens avec un bloc gallery.",
-  validate_block: "Vérifie un bloc de mise en page (gallery, timeline, documents, comparison) avant de l'écrire dans ta réponse : renvoie « ok » ou ses erreurs.",
+  get_block_spec: "Donne le schéma complet d'un bloc de mise en page et un exemple, avant de l'utiliser.",
+  validate_block: "Vérifie un bloc de mise en page avant de l'écrire dans ta réponse : renvoie « ok » ou ses erreurs.",
   view_file: "Montre à nouveau un fichier joint plus tôt dans cette conversation (image, PDF, DOCX, TXT).",
 };
 
@@ -330,6 +334,8 @@ export async function runTool(call: ToolCall, context: AgentContext, sources: So
         return lireDocument(parsed.data as z.infer<typeof inputs.read_document>, context, sources);
       case "search_image":
         return { content: await searchImages(parsed.data as z.infer<typeof inputs.search_image>, context, search) };
+      case "get_block_spec":
+        return { content: blockSpec((parsed.data as z.infer<typeof inputs.get_block_spec>).type) };
       case "validate_block": {
         const { errors } = parseBlock((parsed.data as z.infer<typeof inputs.validate_block>).block);
         return { content: errors ? `Bloc invalide :\n${errors.map((error) => `- ${error}`).join("\n")}` : "ok" };

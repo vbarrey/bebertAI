@@ -18,11 +18,13 @@ type MessageListProps = {
   hasIndexedDocuments: boolean;
   // Asks the last question again in place of its answer.
   onAskAgain: () => void;
+  // Asks a question suggested by the last answer, as if typed.
+  onAsk: (question: string) => void;
 };
 
 const COPIED_FEEDBACK_MS = 1500;
 
-export function MessageList({ messages, isStreaming, hasIndexedDocuments, onAskAgain }: MessageListProps) {
+export function MessageList({ messages, isStreaming, hasIndexedDocuments, onAskAgain, onAsk }: MessageListProps) {
 
   const bottomRef = useRef<HTMLDivElement>(null);
   // Whether the end of the conversation is on screen: the answer is followed only then.
@@ -113,7 +115,7 @@ export function MessageList({ messages, isStreaming, hasIndexedDocuments, onAskA
                       {/* Steps until the first words of the answer arrive. */}
                       {message.step && !message.content && message.status === MessageStatus.PENDING
                         ? <ChatProgress step={message.step} />
-                        : <AnswerMarkdown content={message.content} sources={message.sources} streaming={message.status === MessageStatus.PENDING} />}
+                        : <AnswerMarkdown content={message.content} sources={message.sources} streaming={message.status === MessageStatus.PENDING} ask={isLast ? { send: onAsk, disabled: isStreaming } : undefined} />}
 
                       {message.status === MessageStatus.CANCELLED && (
                         <p className="text-sm italic text-muted-foreground">Réponse interrompue.</p>
