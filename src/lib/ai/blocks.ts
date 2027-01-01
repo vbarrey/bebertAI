@@ -16,8 +16,23 @@ const title = text(120).optional();
 // An image shows its thumbnail.
 const kind = z.enum(["image", "text"]).optional();
 const documentRef = z.strictObject({ documentId, name: text(200), page: page.optional() });
-const pageRef = z.strictObject({ documentId, page: page.optional(), caption: text(200).optional() });
 const fraction = z.number().min(0).max(1);
+// The number of a cited excerpt ("[2]"): the chat shows its page and outlines its zone, no id nor box to invent.
+const source = z.number().int().min(1).max(50);
+// A page is either an excerpt's (`source`, alone) or a document's (`documentId`, with its `page` and `box`).
+const sourceOrDocument = [
+  (ref: { source?: number; documentId?: string; page?: number; box?: unknown }) =>
+    ref.source === undefined
+      ? ref.documentId !== undefined
+      : ref.documentId === undefined && ref.page === undefined && ref.box === undefined,
+  { message: "Donner soit source seul, soit documentId" },
+] as const;
+const pageRef = z.strictObject({
+  source: source.optional(),
+  documentId: documentId.optional(),
+  page: page.optional(),
+  caption: text(200).optional(),
+}).refine(...sourceOrDocument);
 
 const gallery = z.strictObject({
   type: z.literal("gallery"),
@@ -70,14 +85,15 @@ const quote = z.strictObject({
 
 const pageZoom = z.strictObject({
   type: z.literal("page_zoom"),
-  documentId,
+  source: source.optional(),
+  documentId: documentId.optional(),
   page: page.optional(),
   caption: text(200).optional(),
   // The area to show, in fractions of the image from its top left corner.
   box: z.strictObject({ x: fraction, y: fraction, width: fraction.positive(), height: fraction.positive() })
     .refine((box) => box.x + box.width <= 1 && box.y + box.height <= 1, { message: "La zone doit rester dans la page" })
     .optional(),
-});
+}).refine(...sourceOrDocument);
 
 const people = z.strictObject({
   type: z.literal("people"),
@@ -172,9 +188,9 @@ export const BLOCK_SPECS: { [T in BlockType]: { use: string; shape: string; exam
     example: { type: "quote", text: "Le régiment quitte Verdun à l'aube.", documentId: "ID", name: "Journal de marche.pdf", page: 12 },
   },
   page_zoom: {
-    use: "montrer une zone d'une image (PNG, JPEG)",
-    shape: "{documentId, page?, caption?, box?: {x, y, width, height} en fractions 0..1 depuis le coin haut gauche}",
-    example: { type: "page_zoom", documentId: "ID", caption: "La signature", box: { x: 0.55, y: 0.8, width: 0.4, height: 0.15 } },
+    use: "montrer la page d'un extrait, sa zone encadrée",
+    shape: "{source: numéro de l'extrait cité, caption?} ; sinon {documentId, page?, caption?, box?: {x, y, width, height} en fractions depuis le haut gauche}",
+    example: { type: "page_zoom", source: 2, caption: "La signature" },
   },
   people: {
     use: "présenter des personnes",
@@ -202,9 +218,9 @@ export const BLOCK_SPECS: { [T in BlockType]: { use: string; shape: string; exam
     example: { type: "suggestions", items: ["Quelles batailles a-t-il faites ?", "Montre-moi sa fiche matricule"] },
   },
   compare_pages: {
-    use: "mettre deux images côte à côte",
-    shape: "{title?, left: {documentId, page?, caption?}, right: {documentId, page?, caption?}}",
-    example: { type: "compare_pages", left: { documentId: "ID", caption: "Avant" }, right: { documentId: "ID2", caption: "Après" } },
+    use: "mettre deux pages côte à côte",
+    shape: "{title?, left, right} ; chacun {source: numéro de l'extrait cité, caption?} ou {documentId, page?, caption?}",
+    example: { type: "compare_pages", left: { source: 1, caption: "Avant" }, right: { documentId: "ID", page: 3, caption: "Après" } },
   },
 };
 
@@ -249,7 +265,7 @@ const PARTIAL_FENCE = /(?:^|\n) {0,3}```([\w-]+)$/;
  * The answer cut around its valid blocks. An invalid block stays in the Markdown, shown as a code block; a fence still
  * open ends the answer with a pending segment while it streams, else reads to the end like Markdown does.
  */
-export function splitBlocks(content: string, { streaming = false } = {}): AnswerSegment[] {
+export function splitBlocks(content: string, { streaming = false, sourceCount = Infinity } = {}): AnswerSegment[] {
   const segments: AnswerSegment[] = [];
   let markdown = "";
   let rest = content;
@@ -274,7 +290,8 @@ export function splitBlocks(content: string, { streaming = false } = {}): Answer
     const end = close ? bodyStart + close.index + close[0].length : rest.length;
     const { block } = parseBlock(body);
 
-    if (block) {
+    // A block showing an excerpt the answer was not given is invalid too.
+    if (block && blockSources(block).every((number) => number <= sourceCount)) {
       markdown += rest.slice(0, open.index);
       flush();
       segments.push({ kind: "block", block });
@@ -295,6 +312,17 @@ export function splitBlocks(content: string, { streaming = false } = {}): Answer
   markdown += rest;
   flush();
   return segments;
+}
+
+/** The excerpt numbers a block shows the pages of. */
+export function blockSources(block: Block): number[] {
+  const refs = block.type === "page_zoom" ? [block] : block.type === "compare_pages" ? [block.left, block.right] : [];
+  return refs.flatMap((ref) => ref.source ?? []);
+}
+
+/** A page of a document as an image: a PDF page rendered by the server, the image itself for page 1 of an image. */
+export function pageHref(documentId: string, page = 1): string {
+  return `/api/documents/${encodeURIComponent(documentId)}/pages/${page}`;
 }
 
 /** The page of a document: the file itself, at its page for a PDF. Only ever from an id, never from a model URL. */

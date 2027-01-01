@@ -59,8 +59,8 @@ export function AnswerMarkdown({ content, sources = [], streaming = false, ask }
   ask?: Ask;
 }) {
   // Its blocks (lib/ai/blocks.ts) between its Markdown parts.
-  return splitBlocks(content, { streaming }).map((segment, index) =>
-    segment.kind === "block" ? <ChatBlock key={index} block={segment.block} ask={ask} />
+  return splitBlocks(content, { streaming, sourceCount: sources.length }).map((segment, index) =>
+    segment.kind === "block" ? <ChatBlock key={index} block={segment.block} ask={ask} sources={sources} />
     : segment.kind === "pending" ? <PendingBlock key={index} />
     : <CitedMarkdown key={index} content={segment.text} sources={sources} />);
 }
@@ -116,7 +116,7 @@ export function ChatSources({ sources, content, done }: ChatSourcesProps) {
 
   if (cited.length === 0) {
     // An answer laid out in blocks (a gallery…) cites nothing and needs no shrug.
-    return done && content && !splitBlocks(content).some((segment) => segment.kind === "block") ? (
+    return done && content && !splitBlocks(content, { sourceCount: sources.length }).some((segment) => segment.kind === "block") ? (
       <p className="mt-3 flex items-center gap-1.5 text-sm text-muted-foreground">
         <ChatBebert expression="shrug" size={24} animated={false} className="shrink-0" />
         Aucune source citée

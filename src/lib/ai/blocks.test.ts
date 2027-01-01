@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { BLOCK_INSTRUCTIONS } from "./agent/prompt";
-import { BLOCK_SCHEMA, BLOCK_SPECS, BLOCK_TYPES, blockSpec, documentHref, parseBlock, splitBlocks } from "./blocks";
+import { BLOCK_SCHEMA, BLOCK_SPECS, BLOCK_TYPES, blockSources, blockSpec, documentHref, pageHref, parseBlock, splitBlocks, type Block } from "./blocks";
 
 const valid = {
   gallery: { type: "gallery", title: "Chars", items: [{ documentId: "d1", caption: "Char" }, { documentId: "d2" }] },
@@ -103,8 +103,41 @@ describe("blocks", () => {
     assert.deepEqual(splitBlocks(open), [{ kind: "markdown", text: open }]);
   });
 
+  it("shows a page by the number of a cited excerpt, or by a document id, never both", () => {
+    const zoom = { type: "page_zoom", source: 2, caption: "Signature" };
+    const compare = { type: "compare_pages", left: { source: 1 }, right: { documentId: "d2", page: 3 } };
+    assert.deepEqual(parseBlock(JSON.stringify(zoom)), { block: zoom });
+    assert.deepEqual(parseBlock(JSON.stringify(compare)), { block: compare });
+    assert.deepEqual(blockSources(zoom as Block), [2]);
+    assert.deepEqual(blockSources(compare as Block), [1]);
+    assert.deepEqual(blockSources(valid.gallery as Block), []);
+    // Mixed, empty or out of range.
+    assert.deepEqual(errorsOf({ ...zoom, documentId: "d1" }), ["Donner soit source seul, soit documentId"]);
+    assert.ok(errorsOf({ ...zoom, page: 2 }));
+    assert.ok(errorsOf({ ...zoom, box: { x: 0, y: 0, width: 0.5, height: 0.5 } }));
+    assert.ok(errorsOf({ type: "page_zoom", caption: "Rien" }));
+    assert.ok(errorsOf({ ...zoom, source: 0 }));
+    assert.ok(errorsOf({ ...zoom, source: 51 }));
+    assert.ok(errorsOf({ ...zoom, source: 1.5 }));
+    assert.ok(errorsOf({ ...zoom, chunkId: "c1" }));
+    assert.ok(errorsOf({ ...compare, left: { source: 1, documentId: "d1" } }));
+    assert.ok(errorsOf({ ...compare, left: { source: 1, page: 2 } }));
+    assert.ok(errorsOf({ ...compare, left: { caption: "Rien" } }));
+    assert.ok(errorsOf({ ...compare, left: { source: 1, chunkId: "c1" } }));
+  });
+
+  it("a block showing an excerpt the answer was not given stays a code block", () => {
+    const zoom = { type: "page_zoom", source: 3 };
+    assert.deepEqual(splitBlocks(fence(zoom), { sourceCount: 3 }), [{ kind: "block", block: zoom }]);
+    assert.deepEqual(splitBlocks(fence(zoom), { sourceCount: 2 }), [{ kind: "markdown", text: fence(zoom) }]);
+    const compare = { type: "compare_pages", left: { documentId: "d1" }, right: { source: 4 } };
+    assert.deepEqual(splitBlocks(fence(compare), { sourceCount: 0 }), [{ kind: "markdown", text: fence(compare) }]);
+  });
+
   it("links a document by its id only", () => {
     assert.equal(documentHref("d1"), "/api/documents/d1");
     assert.equal(documentHref("d1", 3), "/api/documents/d1#page=3");
+    assert.equal(pageHref("d1"), "/api/documents/d1/pages/1");
+    assert.equal(pageHref("d1", 3), "/api/documents/d1/pages/3");
   });
 });
