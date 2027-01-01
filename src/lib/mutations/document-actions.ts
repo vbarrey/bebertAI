@@ -8,9 +8,8 @@ import { revalidatePath } from "next/cache";
 import { IndexingStatus, JobStatus } from "@prisma/client";
 
 import { prisma, SERIALIZABLE } from "@/lib/prisma";
-import { deleteDocumentFile } from "@/lib/documents/storage";
 import { getPipelineConfig } from "@/lib/pipeline/runtime";
-import { deleteDocumentEmbeddings } from "@/lib/qdrant/points";
+import { deleteUserDocument } from "@/lib/mutations/document";
 import { enqueueIndexingJob } from "@/lib/queue/indexing";
 import { requireUser } from "@/lib/session";
 
@@ -131,23 +130,7 @@ async function reindexDocument(userId: string, documentId: string): Promise<{ in
 
 async function deleteDocument(userId: string, documentId: string): Promise<object | { error: string }> {
   try {
-    const document = await prisma.document.findUnique({
-      where: { id: documentId, userId },
-      select: { id: true, storagePath: true },
-    });
-
-    if (!document) {
-      return { error: "Document introuvable." };
-    }
-
-    await prisma.document.delete({ where: { id: document.id } });
-    await deleteDocumentFile(document.storagePath);
-
-    await deleteDocumentEmbeddings(userId, document.id).catch((error) =>
-      console.error(`Failed to delete embeddings of document ${document.id}:`, error),
-    );
-
-    return {};
+    return (await deleteUserDocument(userId, documentId)) ? {} : { error: "Document introuvable." };
   } catch (error) {
     console.error(`Failed to delete document ${documentId}:`, error);
     return { error: "Impossible de supprimer le document." };

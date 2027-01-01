@@ -30,6 +30,11 @@ export type DriveItem = {
     // SHA-256 of the content, given by Drive for the files it stores (not the Google Docs).
     checksum: string | null;
     modifiedTime: string;
+    // First parent folder, null when out of reach (shared file, My Drive's root of another account).
+    parentId: string | null;
+    trashed: boolean;
+    // Shared drive of the item, null in My Drive.
+    driveId: string | null;
 };
 
 export type DriveFolderPage = {
@@ -44,6 +49,9 @@ type DriveFile = {
     size?: string;
     sha256Checksum?: string;
     modifiedTime: string;
+    parents?: string[];
+    trashed?: boolean;
+    driveId?: string;
 };
 
 export function isDriveId(value: string) {
@@ -78,7 +86,7 @@ async function driveFetch<T>(userId: string, path: string, parameters: Record<st
     return (await driveRequest(userId, path, parameters)).json();
 }
 
-const FILE_FIELDS = "id, name, mimeType, size, sha256Checksum, modifiedTime";
+const FILE_FIELDS = "id, name, mimeType, size, sha256Checksum, modifiedTime, parents, trashed, driveId";
 
 function checkDriveId(id: string) {
     if (!isDriveId(id)) {
@@ -99,6 +107,9 @@ function toDriveItem(file: DriveFile): DriveItem {
         size: file.size ? Number(file.size) : null,
         checksum: file.sha256Checksum?.toLowerCase() ?? null,
         modifiedTime: file.modifiedTime,
+        parentId: file.parents?.[0] ?? null,
+        trashed: file.trashed ?? false,
+        driveId: file.driveId ?? null,
     };
 }
 
@@ -183,6 +194,96 @@ export async function listDriveFilesRecursive(
     } while (pageToken);
 
     return files;
+}
+
+export type DriveTree = {
+    // The root first (path ""), then each folder with its path from the root, without the root's name.
+    folders: { id: string; parentId: string | null; path: string }[];
+    files: DriveItem[];
+};
+
+/**
+ * Every folder and file under a folder, its subfolders included: the tree of a synced source. Metadata only.
+ */
+export async function listDriveTree(userId: string, rootId: string): Promise<DriveTree> {
+    const tree: DriveTree = { folders: [{ id: rootId, parentId: null, path: "" }], files: [] };
+
+    // Breadth first: the folders array grows while it is walked.
+    for (let index = 0; index < tree.folders.length; index++) {
+        const folder = tree.folders[index]!;
+        let pageToken: string | undefined;
+
+        do {
+            const page = await listDriveFolder(userId, folder.id, pageToken);
+
+            for (const item of page.items) {
+                if (item.isFolder) {
+                    tree.folders.push({ id: item.id, parentId: folder.id, path: folder.path ? `${folder.path}/${item.name}` : item.name });
+                } else {
+                    tree.files.push({ ...item, parentId: folder.id });
+                }
+            }
+
+            pageToken = page.nextPageToken ?? undefined;
+        } while (pageToken);
+    }
+
+    return tree;
+}
+
+/** The cursor of the account's changes from now on (Changes API). */
+export async function getStartPageToken(userId: string): Promise<string> {
+    const { startPageToken } = await driveFetch<{ startPageToken: string }>(userId, "/changes/startPageToken", {
+        supportsAllDrives: "true",
+    });
+
+    return startPageToken;
+}
+
+export type DriveChange = {
+    fileId: string;
+    // The file was deleted, or the account lost its access: no `item`.
+    removed: boolean;
+    item: DriveItem | null;
+};
+
+export type DriveChangesPage = {
+    changes: DriveChange[];
+    // One of the two: the next page, or the cursor to keep once the last page is read.
+    nextPageToken: string | null;
+    newStartPageToken: string | null;
+};
+
+/**
+ * One page of the account's changes since `pageToken`, My Drive and shared drives. An expired or invalid token
+ * answers a GoogleDriveApiError 400 or 410 (isExpiredPageToken).
+ */
+export async function listChanges(userId: string, pageToken: string): Promise<DriveChangesPage> {
+    const page = await driveFetch<{
+        changes: { fileId: string; removed?: boolean; file?: DriveFile }[];
+        nextPageToken?: string;
+        newStartPageToken?: string;
+    }>(userId, "/changes", {
+        pageToken,
+        fields: `nextPageToken, newStartPageToken, changes(fileId, removed, file(${FILE_FIELDS}))`,
+        pageSize: "1000",
+        supportsAllDrives: "true",
+        includeItemsFromAllDrives: "true",
+    });
+
+    return {
+        changes: page.changes.map((change) => ({
+            fileId: change.fileId,
+            removed: change.removed ?? false,
+            item: change.file ? toDriveItem(change.file) : null,
+        })),
+        nextPageToken: page.nextPageToken ?? null,
+        newStartPageToken: page.newStartPageToken ?? null,
+    };
+}
+
+export function isExpiredPageToken(error: unknown) {
+    return error instanceof GoogleDriveApiError && (error.status === 400 || error.status === 410);
 }
 
 // Content of a file, streamed from Drive.

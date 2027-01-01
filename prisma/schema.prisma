@@ -41,6 +41,7 @@ model User {
   googleDrive   GoogleDriveConnection?
   bundleJobs    BundleJob[]
   attachments   MessageAttachment[]
+  knowledgeSources KnowledgeSource[]
 }
 
 // Accounts are created from an invitation link sent by email (src/lib/invitations.ts).
@@ -136,6 +137,8 @@ model Project {
   documents         ProjectDocument[]
   // Documents imported for the project only: out of the library and of the other projects.
   ownedDocuments    Document[]     @relation("OwnedDocuments")
+  // Drive folders synced into the project's own documents.
+  knowledgeSources  KnowledgeSource[]
 
   @@unique([userId, name])
 }
@@ -282,6 +285,11 @@ model Document {
   // The projects that selected it.
   projects       ProjectDocument[]
 
+  // The synced Drive folder it comes from (src/lib/knowledge). Null: added by hand, from a chat, or its source was
+  // removed with its documents kept (no longer synced).
+  sourceId       String?
+  source         KnowledgeSource? @relation(fields: [sourceId], references: [id], onDelete: SetNull)
+
   chunks         Chunk[]
   indexingJobs   IndexingJob[]
   attachments    MessageAttachment[]
@@ -290,6 +298,7 @@ model Document {
   @@index([displayName])
   @@index([sourceRef])
   @@index([ownerProjectId])
+  @@index([sourceId])
 }
 
 model Chunk {
@@ -329,8 +338,58 @@ model GoogleDriveConnection {
   refreshToken String
   accessToken  String
   expiresAt    DateTime
+  // Drive Changes API cursor of the account (src/lib/knowledge/sync-engine.ts). Null: the next sync takes a new one and
+  // runs a full diff of the user's sources.
+  changesPageToken String?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
+}
+
+// A Drive folder kept in sync with the user's documents (src/lib/knowledge).
+model KnowledgeSource {
+  id              String    @id @default(cuid())
+  userId          String
+  user            User      @relation(fields: [userId], references: [id], onDelete: Restrict)
+  // The folder's name in Drive.
+  name            String
+  driveFolderId   String
+  // Shared drive of the folder, null in My Drive.
+  driveId         String?
+  // Same as Document.ownerProjectId: null for the library.
+  ownerProjectId  String?
+  ownerProject    Project?  @relation(fields: [ownerProjectId], references: [id], onDelete: SetNull)
+  syncEnabled     Boolean   @default(true)
+  // Set while a sync runs (stale after an hour: a stopped worker).
+  syncingSince    DateTime?
+  lastSyncedAt    DateTime?
+  lastFullSyncAt  DateTime?
+  // SyncReport: { added, updated, moved, removed, unchanged, skipped, errors }.
+  lastSyncReport  Json?
+  // In French, for the UI.
+  syncError       String?
+  // PendingRemoval: { pending, kept } document ids: the removals a safety stop held for the user's decision, and those
+  // the user chose to keep.
+  pendingRemoval  Json?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  folders         KnowledgeSourceFolder[]
+  documents       Document[]
+
+  @@unique([userId, driveFolderId])
+}
+
+// The folders of a source's tree, its root included (path ""), those of a nested source's too.
+model KnowledgeSourceFolder {
+  sourceId            String
+  source              KnowledgeSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  driveFolderId       String
+  parentDriveFolderId String?
+  // From the source's root, without its name: "RH 8/2622 Essais".
+  path                String
+
+  @@unique([sourceId, driveFolderId])
+  @@index([driveFolderId])
 }
 
 model IndexingJob {

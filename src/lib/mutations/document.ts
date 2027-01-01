@@ -6,6 +6,8 @@ import {
 } from "@prisma/client";
 
 import { DocumentFormat } from "@/lib/documents/format";
+import { deleteDocumentFile } from "@/lib/documents/storage";
+import { deleteDocumentEmbeddings } from "@/lib/qdrant/points";
 
 export async function createDocument(data: {
   id?: string;
@@ -23,6 +25,8 @@ export async function createDocument(data: {
   indexingStatus: IndexingStatus;
   // Imported for this project only.
   ownerProjectId?: string | null;
+  // The synced Drive folder it comes from.
+  sourceId?: string | null;
 }, db: Prisma.TransactionClient = prisma) {
   return db.document.create({
     data,
@@ -68,4 +72,23 @@ export async function addToProjectSelection(userId: string, projectId: string, d
             update: {},
         });
     }
+}
+
+/** Deletes the user's document, its stored file and its vectors; false when the user has no such document. */
+export async function deleteUserDocument(userId: string, documentId: string): Promise<boolean> {
+  const document = await prisma.document.findUnique({
+    where: { id: documentId, userId },
+    select: { id: true, storagePath: true },
+  });
+
+  if (!document) return false;
+
+  await prisma.document.delete({ where: { id: document.id } });
+  await deleteDocumentFile(document.storagePath);
+
+  await deleteDocumentEmbeddings(userId, document.id).catch((error) =>
+    console.error(`Failed to delete embeddings of document ${document.id}:`, error),
+  );
+
+  return true;
 }
