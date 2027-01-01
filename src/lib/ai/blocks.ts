@@ -325,6 +325,11 @@ export function pageHref(documentId: string, page = 1): string {
   return `/api/documents/${encodeURIComponent(documentId)}/pages/${page}`;
 }
 
+/** A JPEG thumbnail of an image document or of page 1 of a PDF, local or in Drive. */
+export function thumbnailHref(documentId: string, size = 512): string {
+  return `/api/documents/${encodeURIComponent(documentId)}/thumbnail?size=${size}`;
+}
+
 /** The page of a document: the file itself, at its page for a PDF. Only ever from an id, never from a model URL. */
 export function documentHref(documentId: string, page?: number): string {
   return `/api/documents/${encodeURIComponent(documentId)}${page ? `#page=${page}` : ""}`;

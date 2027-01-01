@@ -196,8 +196,6 @@ async function searchImages(input: z.infer<typeof inputs.search_image>, context:
       { format: { in: IMAGE_FORMATS } },
       // Found without content by the vision model: never shown. Null: never classified.
       { OR: [{ emptyContent: null }, { emptyContent: false }] },
-      // What /api/documents/[documentId] serves inline: a Drive file opens in Drive, not in an <img>.
-      { sourceType: "LOCAL", storagePath: { not: null } },
     ],
   };
   const { retrieval } = context.parameters;

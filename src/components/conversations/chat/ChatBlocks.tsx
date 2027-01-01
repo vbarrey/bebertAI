@@ -6,7 +6,7 @@ import { CircleHelp, ExternalLink, FileText, Info, Quote, TriangleAlert } from "
 
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { TruncatedText } from "@/components/ui/truncated-text";
-import { documentHref, pageHref, type Block, type BlockOf } from "@/lib/ai/blocks";
+import { documentHref, pageHref, thumbnailHref, type Block, type BlockOf } from "@/lib/ai/blocks";
 import type { ChatSource } from "@/lib/ai/types";
 
 // The blocks of an answer (lib/ai/blocks.ts). Their text is rendered as text, their documents only ever as links
@@ -35,7 +35,7 @@ function Thumbnail({ documentId, alt }: { documentId: string; alt: string }) {
   const [broken, setBroken] = useState(false);
   if (broken) return <FileText className="size-6 text-muted-foreground" aria-label={alt} />;
   // eslint-disable-next-line @next/next/no-img-element -- a private file of the app, not for next/image.
-  return <img src={documentHref(documentId)} alt={alt} loading="lazy" className="size-full object-cover" onError={() => setBroken(true)} />;
+  return <img src={thumbnailHref(documentId)} alt={alt} loading="lazy" className="size-full object-cover" onError={() => setBroken(true)} />;
 }
 
 /** An image with an area outlined in signal yellow, the rest dimmed. */
@@ -54,9 +54,9 @@ function BoxedImage({ src, alt, box, className, onError }: { src: string; alt: s
 }
 
 /** A thumbnail (or `children`) that opens the image in full, its box outlined, with its caption and a link to the document. */
-function EnlargeableImage({ documentId, src = documentHref(documentId), page, caption, className, box, children }: {
+function EnlargeableImage({ documentId, src = pageHref(documentId), page, caption, className, box, children }: {
   documentId: string;
-  // The image shown: the file itself, else a page of it.
+  // The image shown: page 1 (the image itself for an image document) by default.
   src?: string;
   page?: number;
   caption: string;
@@ -103,7 +103,7 @@ function DocumentCard({ documentId, name, page }: { documentId: string; name: st
 
 /**
  * A page of a document (a PDF page, an image), enlargeable, its box outlined, with its caption. A page the server
- * cannot show (a Word file, a Drive document, a page after the last) is a card linking to the document instead.
+ * cannot show (a Word file, a page after the last) is a card linking to the document instead.
  */
 function PageFigure({ documentId, page = 1, caption, box }: { documentId: string; page?: number; caption?: string; box?: Box }) {
   const [broken, setBroken] = useState(false);

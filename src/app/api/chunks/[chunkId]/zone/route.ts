@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getDocumentFilePath } from "@/lib/documents/storage";
+import { documentFile } from "@/lib/documents/file";
 import { boxToFractions, locateImageChunk, pageCacheKey, pdfPageInfo } from "@/lib/documents/pages";
 import { getPipelineConfig } from "@/lib/pipeline/runtime";
 import { apiUser } from "@/lib/session";
@@ -39,7 +39,7 @@ export async function GET(
             width: true,
             height: true,
             document: {
-                select: { format: true, sourceType: true, storagePath: true, checksum: true },
+                select: { id: true, userId: true, format: true, sourceType: true, storagePath: true, sourceRef: true, checksum: true },
             },
         },
     });
@@ -53,13 +53,16 @@ export async function GET(
     const key = pageCacheKey(chunk.documentId, document.checksum);
     let box = null;
 
-    if (
-        (document.format === "PNG" || document.format === "JPEG") &&
-        document.sourceType === "LOCAL" &&
-        document.storagePath
-    ) {
-        box = await locateImageChunk(
-            getDocumentFilePath(document.storagePath),
+    // The file of a Drive document is downloaded once (page cache); none when Drive refuses it.
+    const filePath = () => documentFile(document).catch((error) => {
+        console.warn(`No file for chunk ${chunkId}: ${(error as Error).message}`);
+        return null;
+    });
+
+    if (document.format === "PNG" || document.format === "JPEG") {
+        const imagePath = await filePath();
+        box = imagePath && await locateImageChunk(
+            imagePath,
             { id: chunkId, text: chunk.text },
             key,
             async () => (await getPipelineConfig()).parameters.extraction.ocrLanguages,
@@ -69,15 +72,10 @@ export async function GET(
         });
     } else if (
         document.format === "PDF" &&
-        document.sourceType === "LOCAL" &&
-        document.storagePath &&
         x !== null && y !== null && width !== null && height !== null
     ) {
-        const info = await pdfPageInfo(
-            getDocumentFilePath(document.storagePath),
-            page,
-            key,
-        );
+        const pdfPath = await filePath();
+        const info = pdfPath && await pdfPageInfo(pdfPath, page, key);
         box = info && boxToFractions({ x, y, width, height }, info);
     }
 
