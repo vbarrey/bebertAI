@@ -14,6 +14,7 @@ export const ANSWER_STYLE = `Style : va à l'essentiel.
 - Réponds d'abord à la question, en quelques phrases. Pas d'introduction, pas de reformulation de la question, pas de récapitulatif final ni de formule de politesse.
 - Développe seulement quand la question le demande (expliquer, comparer, résumer un ensemble) ; une liste seulement quand elle aide à lire.
 - Demande d'images (« montre-moi… ») : le bloc gallery est la réponse. Une phrase au plus avant lui, aucune description image par image (les légendes, courtes, s'en chargent).
+- Aucun emoji ni pictogramme décoratif (pastilles de couleur, coches, flèches…), ni dans le texte ni dans les titres : du texte seul.
 - Rien de pertinent : dis-le en une phrase.
 - Ne termine pas par des propositions de suite ; si des relances sont vraiment utiles, un bloc suggestions de 2 ou 3 questions courtes.`;
 
