@@ -28,6 +28,9 @@ const EnvSchema = z.object({
   DOCUMENTS_STORAGE_PATH: z.string().default("./data/documents"),
   // The .bebert bundles being exported or imported (src/lib/bundle), deleted after a day.
   BUNDLES_PATH: z.string().default("./data/bundles"),
+  // The page cache (rendered pages, thumbnails, Drive files downloaded to show them): the least recently used files
+  // go past this size.
+  PAGE_CACHE_MAX_MB: z.coerce.number().int().positive().default(2048),
   REDIS_URL: z.string().default("redis://localhost:6379"),
   QDRANT_URL: z.url().default("http://localhost:6333"),
   // Ollama on this machine (http://localhost:11434): unset, the "Ollama local" provider is not offered.

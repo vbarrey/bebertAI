@@ -6,7 +6,7 @@ import { CircleHelp, ExternalLink, FileText, Info, Quote, TriangleAlert } from "
 
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { TruncatedText } from "@/components/ui/truncated-text";
-import { documentHref, pageHref, type Block, type BlockOf } from "@/lib/ai/blocks";
+import { documentHref, pageHref, thumbnailHref, type Block, type BlockOf } from "@/lib/ai/blocks";
 import type { ChatSource } from "@/lib/ai/types";
 
 // The blocks of an answer (lib/ai/blocks.ts). Their text is rendered as text, their documents only ever as links
@@ -35,7 +35,15 @@ function Thumbnail({ documentId, alt }: { documentId: string; alt: string }) {
   const [broken, setBroken] = useState(false);
   if (broken) return <FileText className="size-6 text-muted-foreground" aria-label={alt} />;
   // eslint-disable-next-line @next/next/no-img-element -- a private file of the app, not for next/image.
-  return <img src={documentHref(documentId)} alt={alt} loading="lazy" className="size-full object-cover" onError={() => setBroken(true)} />;
+  return <img src={thumbnailHref(documentId)} alt={alt} loading="lazy" className="size-full object-cover" onError={() => setBroken(true)} />;
+}
+
+/** A rendered PDF page as a thumbnail; the file icon when it does not load. */
+function PageThumbnail({ documentId, page, alt }: { documentId: string; page: number; alt: string }) {
+  const [broken, setBroken] = useState(false);
+  if (broken) return <FileText className="size-6 text-muted-foreground" aria-label={alt} />;
+  // eslint-disable-next-line @next/next/no-img-element -- a private file of the app, not for next/image.
+  return <img src={pageHref(documentId, page)} alt={alt} loading="lazy" className="size-full object-cover object-top" onError={() => setBroken(true)} />;
 }
 
 /** An image with an area outlined in signal yellow, the rest dimmed. */
@@ -54,9 +62,9 @@ function BoxedImage({ src, alt, box, className, onError }: { src: string; alt: s
 }
 
 /** A thumbnail (or `children`) that opens the image in full, its box outlined, with its caption and a link to the document. */
-function EnlargeableImage({ documentId, src = documentHref(documentId), page, caption, className, box, children }: {
+function EnlargeableImage({ documentId, src = pageHref(documentId), page, caption, className, box, children }: {
   documentId: string;
-  // The image shown: the file itself, else a page of it.
+  // The image shown: page 1 (the image itself for an image document) by default.
   src?: string;
   page?: number;
   caption: string;
@@ -75,12 +83,13 @@ function EnlargeableImage({ documentId, src = documentHref(documentId), page, ca
           {children ?? <Thumbnail documentId={documentId} alt={caption} />}
         </button>
       </DialogTrigger>
-      <DialogContent className="max-h-[90vh] gap-2 sm:max-w-3xl" aria-describedby={undefined}>
-        <DialogTitle className="pr-8"><TruncatedText>{caption}</TruncatedText></DialogTitle>
+      {/* One column no wider than the dialog: a grid item is as wide as its image otherwise, and overflows a phone. */}
+      <DialogContent className="max-h-[90vh] grid-cols-[minmax(0,1fr)] gap-2 sm:max-w-3xl" aria-describedby={undefined}>
+        <DialogTitle className="min-w-0 pr-8"><TruncatedText>{caption}</TruncatedText></DialogTitle>
         {box
-          ? <div className="flex justify-center"><BoxedImage src={src} alt={caption} box={box} className="max-h-[75vh] rounded-lg" /></div>
+          ? <div className="flex min-w-0 justify-center"><BoxedImage src={src} alt={caption} box={box} className="max-h-[75vh] rounded-lg" /></div>
           // eslint-disable-next-line @next/next/no-img-element -- same file, full size.
-          : <img src={src} alt={caption} className="max-h-[75vh] w-full rounded-lg object-contain" />}
+          : <img src={src} alt={caption} className="mx-auto block h-auto max-h-[75vh] w-auto max-w-full min-w-0 rounded-lg" />}
         <DocumentLink documentId={documentId} page={page}>Ouvrir le document</DocumentLink>
       </DialogContent>
     </Dialog>
@@ -103,7 +112,7 @@ function DocumentCard({ documentId, name, page }: { documentId: string; name: st
 
 /**
  * A page of a document (a PDF page, an image), enlargeable, its box outlined, with its caption. A page the server
- * cannot show (a Word file, a Drive document, a page after the last) is a card linking to the document instead.
+ * cannot show (a Word file, a page after the last) is a card linking to the document instead.
  */
 function PageFigure({ documentId, page = 1, caption, box }: { documentId: string; page?: number; caption?: string; box?: Box }) {
   const [broken, setBroken] = useState(false);
@@ -168,7 +177,16 @@ function GalleryBlock({ block }: { block: BlockOf<"gallery"> }) {
       <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4" aria-label={block.title ?? "Images"}>
         {block.items.map((item, index) => (
           <li key={index} className="min-w-0">
-            <EnlargeableImage documentId={item.documentId} caption={item.caption ?? `Image ${index + 1}`} className="aspect-square w-full" />
+            {/* A PDF page: its rendered page, as thumbnail too (the thumbnail route only knows page 1). */}
+            <EnlargeableImage
+              documentId={item.documentId}
+              page={item.page}
+              src={item.page ? pageHref(item.documentId, item.page) : undefined}
+              caption={item.caption ?? `Image ${index + 1}`}
+              className="aspect-[3/4] w-full"
+            >
+              {item.page && <PageThumbnail documentId={item.documentId} page={item.page} alt={item.caption ?? `Page ${item.page}`} />}
+            </EnlargeableImage>
             {item.caption && <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{item.caption}</p>}
           </li>
         ))}
@@ -227,13 +245,15 @@ function ComparisonBlock({ block }: { block: BlockOf<"comparison"> }) {
   return (
     <>
       <BlockTitle title={block.title} />
-      <div className="w-full overflow-x-auto rounded-lg border" role="region" aria-label={block.title ?? "Comparaison"} tabIndex={0}>
+      <div className="w-full max-w-full overflow-x-auto rounded-lg border" role="region" aria-label={block.title ?? "Comparaison"} tabIndex={0}>
         <table className="w-full border-collapse text-sm">
           <thead className="bg-muted/50">
             <tr>
-              <td className="sticky left-0 bg-muted" />
+              {block.rowHeader
+                ? <th scope="col" className="sticky left-0 border-b bg-muted px-3 py-2 text-left font-semibold">{block.rowHeader}</th>
+                : <td className="sticky left-0 bg-muted" />}
               {block.columns.map((column, index) => (
-                <th key={index} scope="col" className="min-w-32 border-b px-3 py-2 text-left font-semibold">{column.label}</th>
+                <th key={index} scope="col" className="min-w-24 border-b px-3 py-2 text-left font-semibold">{column.label}</th>
               ))}
             </tr>
           </thead>
@@ -534,7 +554,8 @@ export function ChatBlock({ block, ask, sources = [] }: { block: Block; ask?: As
 
   return (
     <motion.div
-      className="my-4"
+      // Suggestions crowd a phone's answer: from sm up only.
+      className={block.type === "suggestions" ? "my-4 hidden sm:block" : "my-4"}
       initial={{ opacity: 0, y: 4 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.25 }}

@@ -120,7 +120,7 @@ const descriptions: Record<ToolName, string> = {
   search: "Recherche des extraits pertinents dans les documents de l'utilisateur. Renvoie des extraits numérotés à citer.",
   list_documents: "Liste les documents de l'utilisateur (identifiant, nom, format, date d'import, projets), filtrés et triés.",
   read_document: "Lit la suite d'un document, à partir d'une page ou autour d'un extrait déjà donné. Renvoie des extraits numérotés à citer.",
-  search_image: "Cherche des images (photos, schémas, scans) parmi les documents de l'utilisateur, quand il veut voir des images plutôt qu'une réponse documentée. Renvoie pour chaque image son identifiant, son nom et une courte description ; rien n'est montré à l'utilisateur : affiche celles que tu retiens avec un bloc gallery.",
+  search_image: "Cherche des images (photos, schémas, scans) parmi les documents de l'utilisateur, quand il veut voir des images plutôt qu'une réponse documentée. Renvoie pour chaque image son identifiant, son nom et une courte description ; rien n'est montré à l'utilisateur : affiche celles que tu retiens avec un bloc gallery, où une page de PDF trouvée avec search peut aussi aller (documentId + page).",
   get_block_spec: "Donne le schéma complet d'un bloc de mise en page et un exemple, avant de l'utiliser.",
   validate_block: "Vérifie un bloc de mise en page avant de l'écrire dans ta réponse : renvoie « ok » ou ses erreurs.",
   view_file: "Montre à nouveau un fichier joint plus tôt dans cette conversation (image, PDF, DOCX, TXT).",
@@ -196,8 +196,6 @@ async function searchImages(input: z.infer<typeof inputs.search_image>, context:
       { format: { in: IMAGE_FORMATS } },
       // Found without content by the vision model: never shown. Null: never classified.
       { OR: [{ emptyContent: null }, { emptyContent: false }] },
-      // What /api/documents/[documentId] serves inline: a Drive file opens in Drive, not in an <img>.
-      { sourceType: "LOCAL", storagePath: { not: null } },
     ],
   };
   const { retrieval } = context.parameters;

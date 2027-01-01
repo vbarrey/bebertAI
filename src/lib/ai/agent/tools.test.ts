@@ -206,7 +206,7 @@ describe("agent tools stay in the conversation scope", () => {
     const photo = await image(b.user.id, "bob-photo.png");
     const scan = await image(b.user.id, "bob-scan.jpg", { format: "JPEG", emptyContent: false });
     await image(b.user.id, "bob-blank.png", { emptyContent: true });
-    await image(b.user.id, "bob-drive.png", { sourceType: "GOOGLE_DRIVE", storagePath: null, sourceRef: "drive-id" });
+    const drive = await image(b.user.id, "bob-drive.png", { sourceType: "GOOGLE_DRIVE", storagePath: null, sourceRef: "drive-id" });
     await image(a.user.id, "alice-photo.png");
 
     const asked: Parameters<import("./tools").SearchDocuments>[0][] = [];
@@ -224,9 +224,9 @@ describe("agent tools stay in the conversation scope", () => {
       tools.runTool({ id: "call", name: "search_image", input }, c, new tools.SourceRegistry(), imageSearch);
 
     const result = await runImages({ requete: "chars" }, ctx(b.outside.id, b.user.id));
-    // PNG and JPEG of the scope only: neither the empty image, nor the Drive one, nor the texts, nor Alice's.
+    // PNG and JPEG of the scope only, local or in Drive: neither the empty image, nor the texts, nor Alice's.
     const filter = asked[0]!.documents as { only: string[] };
-    assert.deepEqual(filter.only.toSorted(), [photo.id, scan.id].toSorted());
+    assert.deepEqual(filter.only.toSorted(), [photo.id, scan.id, drive.id].toSorted());
     assert.equal(asked[0]!.parameters.retrieval.topK, 16);
     // One line per image, the best excerpt of each.
     assert.equal(result.content, [

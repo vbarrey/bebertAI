@@ -37,7 +37,8 @@ const pageRef = z.strictObject({
 const gallery = z.strictObject({
   type: z.literal("gallery"),
   title,
-  items: z.array(z.strictObject({ documentId, caption: text(200).optional() })).min(1).max(12),
+  // page: a page of a PDF; an image has none.
+  items: z.array(z.strictObject({ documentId, page: page.optional(), caption: text(200).optional() })).min(1).max(12),
 });
 
 const timeline = z.strictObject({
@@ -67,6 +68,8 @@ const documents = z.strictObject({
 const comparison = z.strictObject({
   type: z.literal("comparison"),
   title,
+  // The header of the row labels' column ("Zone"), when there is one.
+  rowHeader: text(60).optional(),
   columns: z.array(z.strictObject({ label: text(60) })).min(2).max(4),
   rows: z.array(z.strictObject({ label: text(60), values: z.array(z.string().trim().max(200)) })).min(1).max(20),
 }).refine(
@@ -163,8 +166,8 @@ export type BlockOf<T extends BlockType> = Extract<Block, { type: T }>;
  */
 export const BLOCK_SPECS: { [T in BlockType]: { use: string; shape: string; example: BlockOf<T> } } = {
   gallery: {
-    use: "montrer des images",
-    shape: "{title?, items: {documentId, caption?}[1..12]}",
+    use: "montrer des images, ou des pages de PDF (page)",
+    shape: "{title?, items: {documentId, page?, caption?}[1..12]}",
     example: { type: "gallery", title: "Chars", items: [{ documentId: "ID", caption: "Char Renault FT" }] },
   },
   timeline: {
@@ -179,7 +182,7 @@ export const BLOCK_SPECS: { [T in BlockType]: { use: string; shape: string; exam
   },
   comparison: {
     use: "comparer en tableau",
-    shape: "{title?, columns: {label}[2..4], rows: {label, values: string[une par colonne]}[1..20]}",
+    shape: "{title?, rowHeader?, columns: {label}[2..4] (les éléments comparés seulement), rows: {label, values: string[une par colonne]}[1..20]}",
     example: { type: "comparison", columns: [{ label: "A" }, { label: "B" }], rows: [{ label: "Prix", values: ["10 €", "12 €"] }] },
   },
   quote: {
@@ -235,6 +238,21 @@ export function blockSpec(type: BlockType): string {
   return `Bloc ${type}, pour ${use} : ${shape}\nSchéma JSON : ${JSON.stringify(json)}\nExemple (remplace les ID par ceux des outils) : ${JSON.stringify(example)}`;
 }
 
+/**
+ * A comparison whose first column names the row labels ("Zone", then the compared items), its rows one value short:
+ * models often write it so. That column becomes rowHeader.
+ */
+function withRowHeader(value: unknown): unknown {
+  if (typeof value !== "object" || value === null) return value;
+  const block = value as { type?: unknown; rowHeader?: unknown; columns?: unknown; rows?: unknown };
+  if (block.type !== "comparison" || block.rowHeader !== undefined || !Array.isArray(block.columns) || !Array.isArray(block.rows)) return value;
+  const columns = block.columns as { label?: unknown }[];
+  const shortByOne = block.rows.length > 0 && block.rows.every((row) => Array.isArray((row as { values?: unknown })?.values)
+    && (row as { values: unknown[] }).values.length === columns.length - 1);
+  if (columns.length < 3 || !shortByOne || typeof columns[0]?.label !== "string") return value;
+  return { ...block, rowHeader: columns[0].label, columns: columns.slice(1) };
+}
+
 /** The block of this JSON, or its errors in French ("items.0.documentId : …"). */
 export function parseBlock(json: string): { block: Block; errors?: never } | { block?: never; errors: string[] } {
   let value: unknown;
@@ -244,7 +262,7 @@ export function parseBlock(json: string): { block: Block; errors?: never } | { b
     return { errors: ["JSON invalide"] };
   }
 
-  const parsed = BLOCK_SCHEMA.safeParse(value, { error: z.locales.fr().localeError });
+  const parsed = BLOCK_SCHEMA.safeParse(withRowHeader(value), { error: z.locales.fr().localeError });
   return parsed.success
     ? { block: parsed.data }
     : { errors: parsed.error.issues.map((issue) => `${issue.path.length > 0 ? `${issue.path.join(".")} : ` : ""}${issue.message}`) };
@@ -323,6 +341,11 @@ export function blockSources(block: Block): number[] {
 /** A page of a document as an image: a PDF page rendered by the server, the image itself for page 1 of an image. */
 export function pageHref(documentId: string, page = 1): string {
   return `/api/documents/${encodeURIComponent(documentId)}/pages/${page}`;
+}
+
+/** A JPEG thumbnail of an image document or of page 1 of a PDF, local or in Drive. */
+export function thumbnailHref(documentId: string, size = 512): string {
+  return `/api/documents/${encodeURIComponent(documentId)}/thumbnail?size=${size}`;
 }
 
 /** The page of a document: the file itself, at its page for a PDF. Only ever from an id, never from a model URL. */
