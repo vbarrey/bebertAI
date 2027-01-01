@@ -249,7 +249,9 @@ function ComparisonBlock({ block }: { block: BlockOf<"comparison"> }) {
         <table className="w-full border-collapse text-sm">
           <thead className="bg-muted/50">
             <tr>
-              <td className="sticky left-0 bg-muted" />
+              {block.rowHeader
+                ? <th scope="col" className="sticky left-0 border-b bg-muted px-3 py-2 text-left font-semibold">{block.rowHeader}</th>
+                : <td className="sticky left-0 bg-muted" />}
               {block.columns.map((column, index) => (
                 <th key={index} scope="col" className="min-w-32 border-b px-3 py-2 text-left font-semibold">{column.label}</th>
               ))}

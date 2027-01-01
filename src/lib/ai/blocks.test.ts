@@ -141,3 +141,25 @@ describe("blocks", () => {
     assert.equal(pageHref("d1", 3), "/api/documents/d1/pages/3");
   });
 });
+
+describe("comparison with its row labels' column", () => {
+  const block = (columns: string[], values: string[]) =>
+    JSON.stringify({ type: "comparison", columns: columns.map((label) => ({ label })), rows: [{ label: "Toit", values }] });
+
+  it("turns a first column the rows are one value short of into rowHeader", () => {
+    const { block: parsed } = parseBlock(block(["Zone", "Tiger I", "Tiger II"], ["25 mm", "40 mm"]));
+    assert.ok(parsed?.type === "comparison");
+    assert.equal(parsed.rowHeader, "Zone");
+    assert.deepEqual(parsed.columns.map((column) => column.label), ["Tiger I", "Tiger II"]);
+  });
+
+  it("keeps a comparison whose rows fill every column", () => {
+    const { block: parsed } = parseBlock(block(["Tiger I", "Tiger II"], ["25 mm", "40 mm"]));
+    assert.ok(parsed?.type === "comparison");
+    assert.equal(parsed.rowHeader, undefined);
+  });
+
+  it("still refuses rows of any other length", () => {
+    assert.ok(parseBlock(block(["Zone", "Tiger I", "Tiger II"], ["25 mm"])).errors);
+  });
+});
