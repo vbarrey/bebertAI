@@ -1,0 +1,88 @@
+import { NextResponse } from "next/server";
+import { prisma } from "@/lib/prisma";
+import { getDocumentFilePath } from "@/lib/documents/storage";
+import { boxToFractions, locateImageChunk, pageCacheKey, pdfPageInfo } from "@/lib/documents/pages";
+import { getPipelineConfig } from "@/lib/pipeline/runtime";
+import { apiUser } from "@/lib/session";
+
+type RouteContext = {
+    params: Promise<{
+        chunkId: string;
+    }>;
+};
+
+/**
+ * Where a chunk sits: its document, its page and its box in fractions of the page from the top left corner, padded.
+ * A PDF chunk has its box; an image chunk (read by the vision model, text only) is found by Tesseract on the image, the
+ * first time only. No box when the page cannot be measured nor the text found.
+ */
+export async function GET(
+    _request: Request,
+    { params }: RouteContext,
+) {
+    const { user, error: authError } = await apiUser();
+    if (authError) return authError;
+
+    const { chunkId } = await params;
+
+    const chunk = await prisma.chunk.findFirst({
+        where: {
+            id: chunkId,
+            document: { userId: user.id },
+        },
+        select: {
+            documentId: true,
+            pageNumber: true,
+            text: true,
+            x: true,
+            y: true,
+            width: true,
+            height: true,
+            document: {
+                select: { format: true, sourceType: true, storagePath: true, checksum: true },
+            },
+        },
+    });
+
+    if (!chunk) {
+        return NextResponse.json({ error: "Extrait introuvable." }, { status: 404 });
+    }
+
+    const page = chunk.pageNumber ?? 1;
+    const { document, x, y, width, height } = chunk;
+    const key = pageCacheKey(chunk.documentId, document.checksum);
+    let box = null;
+
+    if (
+        (document.format === "PNG" || document.format === "JPEG") &&
+        document.sourceType === "LOCAL" &&
+        document.storagePath
+    ) {
+        box = await locateImageChunk(
+            getDocumentFilePath(document.storagePath),
+            { id: chunkId, text: chunk.text },
+            key,
+            async () => (await getPipelineConfig()).parameters.extraction.ocrLanguages,
+        ).catch((error) => {
+            console.error(`Failed to locate chunk ${chunkId} on its image:`, error);
+            return null;
+        });
+    } else if (
+        document.format === "PDF" &&
+        document.sourceType === "LOCAL" &&
+        document.storagePath &&
+        x !== null && y !== null && width !== null && height !== null
+    ) {
+        const info = await pdfPageInfo(
+            getDocumentFilePath(document.storagePath),
+            page,
+            key,
+        );
+        box = info && boxToFractions({ x, y, width, height }, info);
+    }
+
+    return NextResponse.json(
+        { documentId: chunk.documentId, page, box },
+        { headers: { "Cache-Control": "private, max-age=3600" } },
+    );
+}

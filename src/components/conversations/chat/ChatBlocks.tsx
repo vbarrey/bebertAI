@@ -1,12 +1,13 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { motion } from "motion/react";
 import { CircleHelp, ExternalLink, FileText, Info, Quote, TriangleAlert } from "lucide-react";
 
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { TruncatedText } from "@/components/ui/truncated-text";
-import { documentHref, type Block, type BlockOf } from "@/lib/ai/blocks";
+import { documentHref, pageHref, type Block, type BlockOf } from "@/lib/ai/blocks";
+import type { ChatSource } from "@/lib/ai/types";
 
 // The blocks of an answer (lib/ai/blocks.ts). Their text is rendered as text, their documents only ever as links
 // and images of the owner-only route built from an id: a foreign id is a 404, never a model-written URL.
@@ -38,11 +39,11 @@ function Thumbnail({ documentId, alt }: { documentId: string; alt: string }) {
 }
 
 /** An image with an area outlined in signal yellow, the rest dimmed. */
-function BoxedImage({ documentId, alt, box, className, onError }: { documentId: string; alt: string; box: Box; className: string; onError?: () => void }) {
+function BoxedImage({ src, alt, box, className, onError }: { src: string; alt: string; box: Box; className: string; onError?: () => void }) {
   return (
     <span className="relative block w-fit overflow-hidden">
       {/* eslint-disable-next-line @next/next/no-img-element -- a private file of the app, not for next/image. */}
-      <img src={documentHref(documentId)} alt={alt} loading="lazy" className={`block max-w-full ${className}`} onError={onError} />
+      <img src={src} alt={alt} loading="lazy" className={`block max-w-full ${className}`} onError={onError} />
       <span
         aria-hidden
         className="absolute rounded-sm border-2 border-signal shadow-[0_0_0_9999px_rgb(0_0_0/0.35)]"
@@ -53,8 +54,11 @@ function BoxedImage({ documentId, alt, box, className, onError }: { documentId: 
 }
 
 /** A thumbnail (or `children`) that opens the image in full, its box outlined, with its caption and a link to the document. */
-function EnlargeableImage({ documentId, caption, className, box, children }: {
+function EnlargeableImage({ documentId, src = documentHref(documentId), page, caption, className, box, children }: {
   documentId: string;
+  // The image shown: the file itself, else a page of it.
+  src?: string;
+  page?: number;
   caption: string;
   className: string;
   box?: Box;
@@ -74,10 +78,10 @@ function EnlargeableImage({ documentId, caption, className, box, children }: {
       <DialogContent className="max-h-[90vh] gap-2 sm:max-w-3xl" aria-describedby={undefined}>
         <DialogTitle className="pr-8"><TruncatedText>{caption}</TruncatedText></DialogTitle>
         {box
-          ? <div className="flex justify-center"><BoxedImage documentId={documentId} alt={caption} box={box} className="max-h-[75vh] rounded-lg" /></div>
+          ? <div className="flex justify-center"><BoxedImage src={src} alt={caption} box={box} className="max-h-[75vh] rounded-lg" /></div>
           // eslint-disable-next-line @next/next/no-img-element -- same file, full size.
-          : <img src={documentHref(documentId)} alt={caption} className="max-h-[75vh] w-full rounded-lg object-contain" />}
-        <DocumentLink documentId={documentId}>Ouvrir le document</DocumentLink>
+          : <img src={src} alt={caption} className="max-h-[75vh] w-full rounded-lg object-contain" />}
+        <DocumentLink documentId={documentId} page={page}>Ouvrir le document</DocumentLink>
       </DialogContent>
     </Dialog>
   );
@@ -98,22 +102,63 @@ function DocumentCard({ documentId, name, page }: { documentId: string; name: st
 }
 
 /**
- * An image document, enlargeable, its box outlined. A PDF page (or anything that is not an image) has no image to
- * show: a card links to it instead.
+ * A page of a document (a PDF page, an image), enlargeable, its box outlined, with its caption. A page the server
+ * cannot show (a Word file, a Drive document, a page after the last) is a card linking to the document instead.
  */
-function PageImage({ documentId, page, caption, box }: { documentId: string; page?: number; caption?: string; box?: Box }) {
+function PageFigure({ documentId, page = 1, caption, box }: { documentId: string; page?: number; caption?: string; box?: Box }) {
   const [broken, setBroken] = useState(false);
-  const alt = caption ?? "Image du document";
-  if (page || broken) return <DocumentCard documentId={documentId} name={caption ?? "Document"} page={page} />;
+  const alt = caption ?? `Page ${page} du document`;
+  if (broken) return <DocumentCard documentId={documentId} name={caption ?? "Document"} page={page} />;
+  const src = pageHref(documentId, page);
 
   return (
-    <EnlargeableImage documentId={documentId} caption={alt} box={box} className="w-full">
-      {box
-        ? <BoxedImage documentId={documentId} alt={`${alt} (zone encadrée)`} box={box} className="max-h-96" onError={() => setBroken(true)} />
-        // eslint-disable-next-line @next/next/no-img-element -- a private file of the app, not for next/image.
-        : <img src={documentHref(documentId)} alt={alt} loading="lazy" className="max-h-96 max-w-full" onError={() => setBroken(true)} />}
-    </EnlargeableImage>
+    <figure className="min-w-0">
+      <EnlargeableImage documentId={documentId} src={src} page={page} caption={alt} box={box} className="w-full">
+        {box
+          ? <BoxedImage src={src} alt={`${alt} (zone encadrée)`} box={box} className="max-h-96" onError={() => setBroken(true)} />
+          // eslint-disable-next-line @next/next/no-img-element -- a private file of the app, not for next/image.
+          : <img src={src} alt={alt} loading="lazy" className="max-h-96 max-w-full" onError={() => setBroken(true)} />}
+      </EnlargeableImage>
+      {caption && <figcaption className="mt-1 text-sm text-muted-foreground">{caption}</figcaption>}
+    </figure>
   );
+}
+
+type Zone = { page: number; box: Box | null };
+
+/**
+ * The page of a cited excerpt, shown at once; its zone outlined when the server finds it (an image may take it a few
+ * seconds to read), the page alone when it does not.
+ */
+function SourcePage({ source, caption }: { source: ChatSource; caption?: string }) {
+  const [zone, setZone] = useState<Zone | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch(`/api/chunks/${encodeURIComponent(source.chunkId)}/zone`)
+      .then((response) => (response.ok ? response.json() as Promise<Zone> : null))
+      .catch(() => null)
+      .then((value) => { if (!cancelled) setZone(value); });
+    return () => { cancelled = true; };
+  }, [source.chunkId]);
+
+  return (
+    <PageFigure
+      documentId={source.documentId}
+      page={zone?.page ?? source.pageNumber ?? 1}
+      caption={caption ?? `${source.documentName}${source.pageNumber ? ` · p. ${source.pageNumber}` : ""}`}
+      box={zone?.box ?? undefined}
+    />
+  );
+}
+
+type PageRef = { source?: number; documentId?: string; page?: number; caption?: string; box?: Box };
+
+/** A page of a block: a cited excerpt's (its number, checked against the sources by splitBlocks) or a document's. */
+function RefPage({ pageRef, sources, caption = pageRef.caption }: { pageRef: PageRef; sources: ChatSource[]; caption?: string }) {
+  const source = pageRef.source ? sources[pageRef.source - 1] : undefined;
+  if (source) return <SourcePage source={source} caption={caption} />;
+  return pageRef.documentId ? <PageFigure documentId={pageRef.documentId} page={pageRef.page} caption={caption} box={pageRef.box} /> : null;
 }
 
 function GalleryBlock({ block }: { block: BlockOf<"gallery"> }) {
@@ -223,13 +268,8 @@ function QuoteBlock({ block }: { block: BlockOf<"quote"> }) {
   );
 }
 
-function PageZoomBlock({ block }: { block: BlockOf<"page_zoom"> }) {
-  return (
-    <figure className="min-w-0">
-      <PageImage documentId={block.documentId} page={block.page} caption={block.caption} box={block.box} />
-      {block.caption && !block.page && <figcaption className="mt-1 text-sm text-muted-foreground">{block.caption}</figcaption>}
-    </figure>
-  );
+function PageZoomBlock({ block, sources }: { block: BlockOf<"page_zoom">; sources: ChatSource[] }) {
+  return <RefPage pageRef={block} sources={sources} />;
 }
 
 function initials(name: string): string {
@@ -474,17 +514,12 @@ function SuggestionsBlock({ block, ask }: { block: BlockOf<"suggestions">; ask: 
   );
 }
 
-function ComparePagesBlock({ block }: { block: BlockOf<"compare_pages"> }) {
+function ComparePagesBlock({ block, sources }: { block: BlockOf<"compare_pages">; sources: ChatSource[] }) {
   return (
     <>
       <BlockTitle title={block.title} />
       <div className="grid gap-3 sm:grid-cols-2" role="group" aria-label={block.title ?? "Comparaison de pages"}>
-        {[block.left, block.right].map((side, index) => (
-          <figure key={index} className="min-w-0">
-            <PageImage documentId={side.documentId} page={side.page} caption={side.caption ?? (index === 0 ? "Image de gauche" : "Image de droite")} />
-            {side.caption && !side.page && <figcaption className="mt-1 text-sm text-muted-foreground">{side.caption}</figcaption>}
-          </figure>
-        ))}
+        {[block.left, block.right].map((side, index) => <RefPage key={index} pageRef={side} sources={sources} />)}
       </div>
     </>
   );
@@ -493,7 +528,8 @@ function ComparePagesBlock({ block }: { block: BlockOf<"compare_pages"> }) {
 /** Sends a suggested question as the next one of the conversation. */
 export type Ask = { send: (question: string) => void; disabled: boolean };
 
-export function ChatBlock({ block, ask }: { block: Block; ask?: Ask }) {
+/** `sources`: the excerpts of the answer, that page_zoom and compare_pages show by their number. */
+export function ChatBlock({ block, ask, sources = [] }: { block: Block; ask?: Ask; sources?: ChatSource[] }) {
   if (block.type === "suggestions" && !ask) return null;
 
   return (
@@ -508,13 +544,13 @@ export function ChatBlock({ block, ask }: { block: Block; ask?: Ask }) {
         : block.type === "documents" ? <DocumentsBlock block={block} />
         : block.type === "comparison" ? <ComparisonBlock block={block} />
         : block.type === "quote" ? <QuoteBlock block={block} />
-        : block.type === "page_zoom" ? <PageZoomBlock block={block} />
+        : block.type === "page_zoom" ? <PageZoomBlock block={block} sources={sources} />
         : block.type === "people" ? <PeopleBlock block={block} />
         : block.type === "chart" ? <ChartBlock block={block} />
         : block.type === "steps" ? <StepsBlock block={block} />
         : block.type === "callout" ? <CalloutBlock block={block} />
         : block.type === "suggestions" ? <SuggestionsBlock block={block} ask={ask!} />
-        : <ComparePagesBlock block={block} />}
+        : <ComparePagesBlock block={block} sources={sources} />}
     </motion.div>
   );
 }

@@ -17,7 +17,7 @@ const COMMAND_TIMEOUT_MS = 120_000;
 /**
  * Runs a system binary without a shell: arguments are passed as-is, never interpreted.
  */
-async function run(
+export async function run(
     command: string,
     args: string[],
     env?: Record<string, string>,
