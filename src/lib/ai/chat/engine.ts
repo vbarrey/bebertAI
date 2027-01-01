@@ -13,7 +13,7 @@ import { getSearchableDocuments } from "@/lib/rag/retrieval/document-scope";
 import { searchDocuments } from "@/lib/rag/retrieval/search";
 import { supportsToolCalling } from "@/lib/ai/tools";
 import { runAgentLoop, withClassicFallback } from "@/lib/ai/agent/loop";
-import { agentMessages, BLOCK_INSTRUCTIONS } from "@/lib/ai/agent/prompt";
+import { agentMessages, ANSWER_STYLE, BLOCK_INSTRUCTIONS } from "@/lib/ai/agent/prompt";
 import { SourceRegistry } from "@/lib/ai/agent/tools";
 import { withAttachments } from "@/lib/attachments/attachments";
 
@@ -114,7 +114,7 @@ export async function* generateAssistantResponse({
     for await (const chunk of generationProvider.chat({
       ...settings,
       messages: [
-        { role: "system", content: `${systemPrompt}\n\n${BLOCK_INSTRUCTIONS}` },
+        { role: "system", content: `${systemPrompt}\n\n${ANSWER_STYLE}\n${BLOCK_INSTRUCTIONS}` },
         ...messages.slice(0, -1),
         // The documentary context goes in the question it was retrieved for, as data, not as a system message.
         ...(question ? [{ ...question, content: withRagContext(question.content, ragContext) }] : []),
