@@ -202,9 +202,13 @@ async function visionProvider(model: { providerId: string; modelName: string }, 
     return provider;
 }
 
+// Archive scans go past sharp's default 268 Mpx limit. A JPEG is decoded already shrunk for the resize below
+// (shrink-on-load), so a larger limit does not cost its full size in memory.
+const MAX_INPUT_PIXELS = 1_000_000_000;
+
 // Turned upright from its EXIF orientation; a transparent PNG on white, not on the black of JPEG.
 function uprightJpeg(image: Buffer): Promise<Buffer> {
-    return sharp(image)
+    return sharp(image, { limitInputPixels: MAX_INPUT_PIXELS })
         .rotate()
         .flatten({ background: "#ffffff" })
         .resize({ width: MAX_SIDE, height: MAX_SIDE, fit: "inside", withoutEnlargement: true })
