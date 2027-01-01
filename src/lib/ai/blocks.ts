@@ -37,7 +37,8 @@ const pageRef = z.strictObject({
 const gallery = z.strictObject({
   type: z.literal("gallery"),
   title,
-  items: z.array(z.strictObject({ documentId, caption: text(200).optional() })).min(1).max(12),
+  // page: a page of a PDF; an image has none.
+  items: z.array(z.strictObject({ documentId, page: page.optional(), caption: text(200).optional() })).min(1).max(12),
 });
 
 const timeline = z.strictObject({
@@ -163,8 +164,8 @@ export type BlockOf<T extends BlockType> = Extract<Block, { type: T }>;
  */
 export const BLOCK_SPECS: { [T in BlockType]: { use: string; shape: string; example: BlockOf<T> } } = {
   gallery: {
-    use: "montrer des images",
-    shape: "{title?, items: {documentId, caption?}[1..12]}",
+    use: "montrer des images, ou des pages de PDF (page)",
+    shape: "{title?, items: {documentId, page?, caption?}[1..12]}",
     example: { type: "gallery", title: "Chars", items: [{ documentId: "ID", caption: "Char Renault FT" }] },
   },
   timeline: {

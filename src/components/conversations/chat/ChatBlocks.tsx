@@ -38,6 +38,14 @@ function Thumbnail({ documentId, alt }: { documentId: string; alt: string }) {
   return <img src={thumbnailHref(documentId)} alt={alt} loading="lazy" className="size-full object-cover" onError={() => setBroken(true)} />;
 }
 
+/** A rendered PDF page as a thumbnail; the file icon when it does not load. */
+function PageThumbnail({ documentId, page, alt }: { documentId: string; page: number; alt: string }) {
+  const [broken, setBroken] = useState(false);
+  if (broken) return <FileText className="size-6 text-muted-foreground" aria-label={alt} />;
+  // eslint-disable-next-line @next/next/no-img-element -- a private file of the app, not for next/image.
+  return <img src={pageHref(documentId, page)} alt={alt} loading="lazy" className="size-full object-cover object-top" onError={() => setBroken(true)} />;
+}
+
 /** An image with an area outlined in signal yellow, the rest dimmed. */
 function BoxedImage({ src, alt, box, className, onError }: { src: string; alt: string; box: Box; className: string; onError?: () => void }) {
   return (
@@ -169,7 +177,16 @@ function GalleryBlock({ block }: { block: BlockOf<"gallery"> }) {
       <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4" aria-label={block.title ?? "Images"}>
         {block.items.map((item, index) => (
           <li key={index} className="min-w-0">
-            <EnlargeableImage documentId={item.documentId} caption={item.caption ?? `Image ${index + 1}`} className="aspect-[3/4] w-full" />
+            {/* A PDF page: its rendered page, as thumbnail too (the thumbnail route only knows page 1). */}
+            <EnlargeableImage
+              documentId={item.documentId}
+              page={item.page}
+              src={item.page ? pageHref(item.documentId, item.page) : undefined}
+              caption={item.caption ?? `Image ${index + 1}`}
+              className="aspect-[3/4] w-full"
+            >
+              {item.page && <PageThumbnail documentId={item.documentId} page={item.page} alt={item.caption ?? `Page ${item.page}`} />}
+            </EnlargeableImage>
             {item.caption && <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{item.caption}</p>}
           </li>
         ))}
@@ -535,7 +552,8 @@ export function ChatBlock({ block, ask, sources = [] }: { block: Block; ask?: As
 
   return (
     <motion.div
-      className="my-4"
+      // Suggestions crowd a phone's answer: from sm up only.
+      className={block.type === "suggestions" ? "my-4 hidden sm:block" : "my-4"}
       initial={{ opacity: 0, y: 4 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.25 }}
