@@ -245,7 +245,7 @@ function ComparisonBlock({ block }: { block: BlockOf<"comparison"> }) {
   return (
     <>
       <BlockTitle title={block.title} />
-      <div className="w-full overflow-x-auto rounded-lg border" role="region" aria-label={block.title ?? "Comparaison"} tabIndex={0}>
+      <div className="w-full max-w-full overflow-x-auto rounded-lg border" role="region" aria-label={block.title ?? "Comparaison"} tabIndex={0}>
         <table className="w-full border-collapse text-sm">
           <thead className="bg-muted/50">
             <tr>
@@ -253,7 +253,7 @@ function ComparisonBlock({ block }: { block: BlockOf<"comparison"> }) {
                 ? <th scope="col" className="sticky left-0 border-b bg-muted px-3 py-2 text-left font-semibold">{block.rowHeader}</th>
                 : <td className="sticky left-0 bg-muted" />}
               {block.columns.map((column, index) => (
-                <th key={index} scope="col" className="min-w-32 border-b px-3 py-2 text-left font-semibold">{column.label}</th>
+                <th key={index} scope="col" className="min-w-24 border-b px-3 py-2 text-left font-semibold">{column.label}</th>
               ))}
             </tr>
           </thead>
