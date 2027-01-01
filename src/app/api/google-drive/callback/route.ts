@@ -7,7 +7,7 @@ import { apiUser } from "@/lib/session";
 // Back to the documents page, the result in the query for the import dialog. On APP_URL: behind the reverse proxy,
 // a route handler's request.url is the container's own address (http://localhost:3000).
 function redirectToDocuments(request: NextRequest, result: "connected" | "error" | "no-drive-access") {
-    const response = NextResponse.redirect(new URL(`/documents?googleDrive=${result}`, env.APP_URL ?? request.url));
+    const response = NextResponse.redirect(new URL(`/knowledgebase?googleDrive=${result}`, env.APP_URL ?? request.url));
 
     response.cookies.delete({ name: STATE_COOKIE, path: "/api/google-drive" });
 

@@ -116,12 +116,40 @@ function toDriveItem(file: DriveFile): DriveItem {
 
 // Pseudo folder id of the items shared with the user: they are not in My Drive ("root").
 export const SHARED_WITH_ME = "sharedWithMe";
+// Pseudo folder id of the shared drives the user is a member of.
+export const SHARED_DRIVES = "sharedDrives";
 
 /**
- * One page of the content of a folder ("root" for My Drive, SHARED_WITH_ME), folders first, then by name.
+ * One page of the content of a folder ("root" for My Drive, SHARED_WITH_ME, SHARED_DRIVES), folders first, then by
+ * name.
  */
 export async function listDriveFolder(userId: string, folderId: string, pageToken?: string): Promise<DriveFolderPage> {
     checkDriveId(folderId);
+
+    if (folderId === SHARED_DRIVES) {
+        // Each shared drive as a folder: its id is the id of its root folder.
+        const page = await driveFetch<{ drives: { id: string; name: string }[]; nextPageToken?: string }>(userId, "/drives", {
+            pageSize: "100",
+            ...(pageToken ? { pageToken } : {}),
+        });
+
+        return {
+            items: page.drives.map((drive) => ({
+                id: drive.id,
+                name: drive.name,
+                mimeType: FOLDER_MIME_TYPE,
+                isFolder: true,
+                format: null,
+                size: null,
+                checksum: null,
+                modifiedTime: "",
+                parentId: null,
+                trashed: false,
+                driveId: drive.id,
+            })),
+            nextPageToken: page.nextPageToken ?? null,
+        };
+    }
 
     return listDriveFiles(
         userId,

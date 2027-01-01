@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ChevronRight, Files, FolderOpen, FolderPlus, LogOut, Shield, SquarePen, UserRound } from "lucide-react";
+import { ChevronRight, Database, FolderOpen, FolderPlus, LogOut, Shield, SquarePen, UserRound } from "lucide-react";
 
 import { createConversation } from "@/lib/mutations/conversation";
 import { createProject } from "@/lib/mutations/projects";
@@ -156,9 +156,12 @@ export function SidebarNav({ tree, user, onNavigate }: SidebarNavProps) {
       </ScrollArea>
 
       <div className="space-y-0.5 border-t p-2">
-        <Link href="/documents" onClick={onNavigate} className={cn(rowClassName(pathname.startsWith("/documents")), "gap-2 px-2 py-1.5 text-sm")}>
-          <Files className="size-4 shrink-0" />
-          Documents
+        <Link href="/knowledgebase" onClick={onNavigate} className={cn(rowClassName(pathname.startsWith("/knowledgebase")), "gap-2 px-2 py-1.5 text-sm")}>
+          <Database className="size-4 shrink-0" />
+          <span className="flex-1">Base de connaissance</span>
+          {tree.driveReconnect && (
+            <span role="img" aria-label="Problème de synchronisation" className="size-2 shrink-0 rounded-full bg-destructive" />
+          )}
         </Link>
 
         {user.role === "admin" && (

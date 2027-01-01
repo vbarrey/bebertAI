@@ -122,7 +122,7 @@ async function reindexEach(documentIds: string[]): Promise<AdminIndexingResult> 
   }
 
   revalidatePath("/admin/indexation");
-  revalidatePath("/documents");
+  revalidatePath("/knowledgebase", "layout");
   revalidatePath("/projects/[projectId]", "page");
 
   return error ? { queued, error } : { queued };

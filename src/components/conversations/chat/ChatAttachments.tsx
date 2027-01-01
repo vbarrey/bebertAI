@@ -245,9 +245,9 @@ export function AttachmentTray({ files, onRemove, progress, filesError, destinat
           <p className="sm:mr-auto">{unreadable}</p>
           <div className="grid grid-cols-2 gap-2 sm:flex">
             <Button asChild variant="outline" className="h-11 rounded-xl whitespace-normal leading-tight sm:h-7 sm:rounded-full">
-              <Link href="/documents">
-                <span className="sm:hidden">Indexer dans Mes documents</span>
-                <span className="hidden sm:inline">Les indexer depuis Mes documents</span>
+              <Link href="/knowledgebase">
+                <span className="sm:hidden">Indexer dans la base</span>
+                <span className="hidden sm:inline">Les indexer depuis la Base de connaissance</span>
               </Link>
             </Button>
             {compatibleModel && (

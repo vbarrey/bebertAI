@@ -111,13 +111,13 @@ export default async function Home() {
                 </span>
                 </span>
               </span>
-              <Link href="/documents" className="ml-auto font-medium underline-offset-4 hover:underline">
-                {noneReady && status.reading === 0 ? "Voir mes documents" : "Ajouter des documents"}
+              <Link href="/knowledgebase" className="ml-auto font-medium underline-offset-4 hover:underline">
+                {noneReady && status.reading === 0 ? "Voir la base de connaissance" : "Ajouter des documents"}
               </Link>
             </div>
             {noneReady && status.reading === 0 && (
               <span className="text-xs text-muted-foreground">
-                Lancez la lecture de vos documents depuis la page Documents pour pouvoir poser vos questions.
+                Lancez la lecture de vos documents depuis la Base de connaissance pour pouvoir poser vos questions.
               </span>
             )}
             {status.reading > 0 && <ReadingProgress status={status} />}
