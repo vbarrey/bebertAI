@@ -15,6 +15,8 @@ export const ANSWER_STYLE = `Style : va à l'essentiel.
 - Développe seulement quand la question le demande (expliquer, comparer, résumer un ensemble) ; une liste seulement quand elle aide à lire.
 - Demande d'images (« montre-moi… ») : le bloc gallery est la réponse. Une phrase au plus avant lui, aucune description image par image (les légendes, courtes, s'en chargent).
 - Aucun emoji ni pictogramme décoratif (pastilles de couleur, coches, flèches…), ni dans le texte ni dans les titres : du texte seul.
+- Question sur ce qui vient d'être dit (« quel est le rapport avec… », « pourquoi ? », « et lui ? ») : réponds d'abord à partir de la conversation, les extraits ne servent qu'à compléter.
+- Extrait sans rapport avec la question : ignore-le, sans le mentionner.
 - Rien de pertinent : dis-le en une phrase.
 - Ne termine pas par des propositions de suite ; si des relances sont vraiment utiles, un bloc suggestions de 2 ou 3 questions courtes.`;
 
