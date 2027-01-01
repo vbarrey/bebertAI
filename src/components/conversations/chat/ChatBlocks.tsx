@@ -75,7 +75,8 @@ function EnlargeableImage({ documentId, src = pageHref(documentId), page, captio
           {children ?? <Thumbnail documentId={documentId} alt={caption} />}
         </button>
       </DialogTrigger>
-      <DialogContent className="max-h-[90vh] gap-2 sm:max-w-3xl" aria-describedby={undefined}>
+      {/* One column no wider than the dialog: a grid item is as wide as its image otherwise, and overflows a phone. */}
+      <DialogContent className="max-h-[90vh] grid-cols-[minmax(0,1fr)] gap-2 sm:max-w-3xl" aria-describedby={undefined}>
         <DialogTitle className="pr-8"><TruncatedText>{caption}</TruncatedText></DialogTitle>
         {box
           ? <div className="flex justify-center"><BoxedImage src={src} alt={caption} box={box} className="max-h-[75vh] rounded-lg" /></div>
@@ -168,7 +169,7 @@ function GalleryBlock({ block }: { block: BlockOf<"gallery"> }) {
       <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4" aria-label={block.title ?? "Images"}>
         {block.items.map((item, index) => (
           <li key={index} className="min-w-0">
-            <EnlargeableImage documentId={item.documentId} caption={item.caption ?? `Image ${index + 1}`} className="aspect-square w-full" />
+            <EnlargeableImage documentId={item.documentId} caption={item.caption ?? `Image ${index + 1}`} className="aspect-[3/4] w-full" />
             {item.caption && <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{item.caption}</p>}
           </li>
         ))}
