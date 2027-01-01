@@ -122,6 +122,8 @@ export async function connectGoogleDrive(userId: string, code: string): Promise<
         refreshToken: encryptToken(tokens.refresh_token),
         accessToken: encryptToken(tokens.access_token),
         expiresAt: expiresAt(tokens.expires_in),
+        // Maybe another account, changes missed meanwhile: the next sync takes a new cursor after a full diff.
+        changesPageToken: null,
     };
 
     await prisma.googleDriveConnection.upsert({

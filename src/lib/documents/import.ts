@@ -27,6 +27,9 @@ export type DocumentToImport = {
     driveAccountEmail?: string | null;
     // The folder it comes from in the imported folder (sourceFolder).
     sourcePath?: string | null;
+    // The synced Drive folder it comes from (src/lib/knowledge), and Drive's modifiedTime of the file read.
+    sourceId?: string | null;
+    sourceModifiedTime?: string | null;
 };
 
 // Long enough for any real folder path, short enough for the embedded chunk header.
@@ -135,6 +138,8 @@ async function persistDocuments(
                 sourceRef: file.sourceRef,
                 driveAccountEmail: file.driveAccountEmail ?? null,
                 sourcePath: file.sourcePath ?? null,
+                sourceId: file.sourceId ?? null,
+                sourceModifiedTime: file.sourceModifiedTime ?? null,
                 indexingStatus: indexImmediately
                     ? "PENDING"
                     : "UNPLANNED",

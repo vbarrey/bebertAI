@@ -18,7 +18,8 @@
     "bench:throughput": "tsx --conditions=react-server scripts/bench-throughput.ts",
     "bench:load": "tsx --conditions=react-server scripts/load-test.ts",
     "backup": "tsx --conditions=react-server scripts/backup.ts",
-    "classify:empty-pages": "tsx --conditions=react-server scripts/classify-empty-pages.ts"
+    "classify:empty-pages": "tsx --conditions=react-server scripts/classify-empty-pages.ts",
+    "attach:drive-source": "tsx --conditions=react-server scripts/attach-drive-sources.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.12.0",

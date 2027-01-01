@@ -37,6 +37,7 @@ import { isPermanentDriveError } from "@/lib/google-drive/client";
 import { env } from "@/lib/env";
 import { userErrorMessage } from "@/lib/ai/chat/error-message";
 import { startBundleWorker } from "./bundle";
+import { startDriveSyncWorker } from "./drive-sync";
 
 export type IndexingJobData = {
   indexingJobId: string;
@@ -339,8 +340,9 @@ async function initialize() {
     `[${NAME}] Started`,
   );
 
-  // The exports and imports of .bebert bundles run in this process too.
+  // The exports and imports of .bebert bundles, and the sync of the Drive folders, run in this process too.
   startBundleWorker();
+  startDriveSyncWorker();
 }
 
 initialize().catch((error) => {
