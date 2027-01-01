@@ -110,7 +110,8 @@ export function MessageList({ messages, isStreaming, hasIndexedDocuments, onAskA
 
                 return (
                   <Bubble variant="ghost" align="start" key={message.id}>
-                    <BubbleContent className="text-base">
+                    {/* Full width, not fit-content: a wide block (a table) then scrolls inside its own frame instead of being clipped. */}
+                    <BubbleContent className="w-full text-base">
                       {/* Steps until the first words of the answer arrive. */}
                       {message.step && !message.content && message.status === MessageStatus.PENDING
                         ? <ChatProgress step={message.step} />
