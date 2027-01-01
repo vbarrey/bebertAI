@@ -46,8 +46,10 @@ export default function PrivacyPage() {
 
       <h2 className="pt-2 text-base font-semibold">Vos droits</h2>
       <p>
-        Vous pouvez supprimer vos documents et vos conversations depuis l&apos;application à tout moment. Pour accéder à vos données,
-        les rectifier ou supprimer votre compte, écrivez à <a className="underline" href={`mailto:${CONTACT}`}>{CONTACT}</a>.
+        Vous pouvez supprimer vos documents et vos conversations depuis l&apos;application à tout moment, ainsi que votre compte depuis
+        la page « Mon compte » : vos documents, sources, projets, conversations et votre accès à Google Drive sont alors effacés
+        de Bebert AI. Pour accéder à vos données ou les rectifier, écrivez à{" "}
+        <a className="underline" href={`mailto:${CONTACT}`}>{CONTACT}</a>.
       </p>
     </article>
   );

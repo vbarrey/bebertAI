@@ -11,6 +11,7 @@ const MESSAGES: Record<string, string> = {
   INVALID_TOKEN: "Ce lien est expiré ou a déjà été utilisé.",
   PASSWORD_TOO_SHORT: "Le mot de passe doit contenir au moins 8 caractères.",
   PASSWORD_TOO_LONG: "Le mot de passe est trop long.",
+  LAST_ADMIN: "Vous êtes le dernier administrateur : nommez-en un autre avant de supprimer votre compte.",
 };
 
 export function authErrorMessage(error: { code?: string; status?: number }) {
