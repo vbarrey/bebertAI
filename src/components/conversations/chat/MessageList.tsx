@@ -65,7 +65,8 @@ export function MessageList({ messages, isStreaming, hasIndexedDocuments, onAskA
 
   return (
     <div className="relative mx-auto min-h-0 w-full max-w-4xl flex-1">
-      <ScrollArea className="h-full">
+      {/* Radix wraps the content in a display: table box that grows to its widest child (a long code line): block keeps it to the column. */}
+      <ScrollArea className="h-full [&_[data-slot=scroll-area-viewport]>div]:!block">
         <div className="flex w-full flex-col gap-12 px-4 pt-12">
           {messages.map((message, index) => {
             const isLast = index === messages.length - 1;
