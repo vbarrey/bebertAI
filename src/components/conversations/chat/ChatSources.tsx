@@ -10,7 +10,7 @@ import { Markdown, SafeLink } from "@/components/ui/markdown";
 import { citedSource, citedSources, linkCitations, stripDocumentFrames } from "@/lib/ai/chat/citations";
 import type { ChatSource } from "@/lib/ai/types";
 import { splitBlocks } from "@/lib/ai/blocks";
-import { ChatBlock, PendingBlock, type Ask } from "./ChatBlocks";
+import { ChatBlock, type Ask } from "./ChatBlocks";
 import { ChatBebert } from "./ChatProgress";
 
 const MAX_NAME_LENGTH = 28;
@@ -61,7 +61,8 @@ export function AnswerMarkdown({ content, sources = [], streaming = false, ask }
   // Its blocks (lib/ai/blocks.ts) between its Markdown parts.
   return splitBlocks(content, { streaming, sourceCount: sources.length }).map((segment, index) =>
     segment.kind === "block" ? <ChatBlock key={index} block={segment.block} ask={ask} sources={sources} />
-    : segment.kind === "pending" ? <PendingBlock key={index} />
+    // A block still being written: nothing, no raw JSON (Bebert says « Mise en page » under the answer).
+    : segment.kind === "pending" ? null
     : <CitedMarkdown key={index} content={segment.text} sources={sources} />);
 }
 

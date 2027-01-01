@@ -576,8 +576,3 @@ export function ChatBlock({ block, ask, sources = [] }: { block: Block; ask?: As
     </motion.div>
   );
 }
-
-/** A block still being written while the answer streams: no raw JSON. */
-export function PendingBlock() {
-  return <p className="chat-progress-shimmer my-4 text-sm text-muted-foreground" role="status">Mise en page…</p>;
-}

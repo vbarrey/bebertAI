@@ -6,6 +6,7 @@ import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Markdown } from "@/components/ui/markdown"
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { ChatProgress } from "./ChatProgress";
+import { splitBlocks } from "@/lib/ai/blocks";
 import { MessageAttachments } from "./ChatAttachments";
 import { AnswerMarkdown, ChatSources } from "./ChatSources";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -119,6 +120,13 @@ export function MessageList({ messages, isStreaming, hasIndexedDocuments, onAskA
                         ? <ChatProgress step={message.step} />
                         : <AnswerMarkdown content={message.content} sources={message.sources} streaming={message.status === MessageStatus.PENDING} ask={isLast ? { send: onAsk, disabled: isStreaming } : undefined} />}
 
+                      {/* While the words arrive: Bebert stays, on the agent's new step, the block being laid out, or writing. */}
+                      {message.content && message.status === MessageStatus.PENDING && (
+                        <div className="mt-3">
+                          <ChatProgress step={message.step ?? (endsInBlock(message.content) ? { key: "LAYOUT" } : { key: "WRITING" })} />
+                        </div>
+                      )}
+
                       {message.status === MessageStatus.CANCELLED && (
                         <p className="text-sm italic text-muted-foreground">Réponse interrompue.</p>
                       )}
@@ -206,4 +214,9 @@ function EmptyConversation({ hasIndexedDocuments }: { hasIndexedDocuments: boole
       )}
     </div>
   );
+}
+
+/** An answer still writing a block: its last part is the block not closed yet. */
+function endsInBlock(content: string): boolean {
+  return splitBlocks(content, { streaming: true }).at(-1)?.kind === "pending";
 }

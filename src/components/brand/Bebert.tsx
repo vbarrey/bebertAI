@@ -31,6 +31,8 @@ const POSES: Record<BebertExpression, { left: Arm; right: Arm; eyes: Stroke[]; m
   thinking: { left: LEFT_DOWN, right: RIGHT_DOWN, eyes: [dot(57, 34, 5), dot(73, 34, 5)], mouth: SLIT },
   // The hand behind the sheet it holds.
   reading: { left: LEFT_DOWN, right: arm("M88 74 Q94 77 95 80", 95, 80, 0), eyes: [dot(58, 42, 5), dot(74, 42, 5)], mouth: SLIT },
+  // Placing a card among the blocks it lays out, at its right.
+  layout: { left: LEFT_DOWN, right: arm("M88 68 Q97 63 99 58", 100, 56), eyes: [dot(59, 40, 5), dot(75, 40, 5)], mouth: SLIT },
   happy: {
     left: arm("M34 66 Q22 60 20 48", 20, 44),
     right: RIGHT_UP,
@@ -199,6 +201,8 @@ export function Bebert({ expression = "idle", size = 64, animated = true, classN
       ? { x: [null, -5, 1, 1, 0], y: 0, transition: { x: loop(2.4), default: SPRING } }
       : expression === "thinking"
         ? { x: [null, -2, 0], y: [null, 2, 0], transition: loop(3) }
+        : expression === "layout"
+          ? { x: [null, 2, 0], y: [null, 1, 0], transition: loop(1.6) }
         : { x: 0, y: 0, transition: SPRING };
 
   const fade = live ? { duration: 0.25 } : STILL;
@@ -294,6 +298,27 @@ export function Bebert({ expression = "idle", size = 64, animated = true, classN
               >
                 <rect x={93} y={66} width={20} height={26} rx={3} fill={PAPER} stroke="currentColor" strokeWidth={3} />
                 <path d="M98 74 H108 M98 79 H108 M98 84 H104" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" />
+              </motion.g>
+
+              {/* Two blocks laid out, the yellow card coming down into its place over and over. */}
+              <motion.g
+                initial={false}
+                animate={{ opacity: expression === "layout" ? 1 : 0, scale: expression === "layout" ? 1 : 0.6 }}
+                transition={live ? { opacity: fade, default: SPRING } : STILL}
+              >
+                <rect x={93} y={72} width={22} height={9} rx={2.5} fill={PAPER} stroke="currentColor" strokeWidth={2.5} />
+                <rect x={93} y={84} width={22} height={9} rx={2.5} fill={PAPER} stroke="currentColor" strokeWidth={2.5} />
+                <motion.rect
+                  x={93}
+                  y={59}
+                  width={22}
+                  height={9}
+                  rx={2.5}
+                  fill={SIGNAL}
+                  initial={{ y: 0, opacity: 1 }}
+                  animate={live && expression === "layout" ? { y: [-7, 0, 0], opacity: [0, 1, 1] } : { y: 0, opacity: 1 }}
+                  transition={live && expression === "layout" ? { duration: 1.6, times: [0, 0.35, 1], repeat: Infinity, ease: "easeOut" } : STILL}
+                />
               </motion.g>
             </>
           )}

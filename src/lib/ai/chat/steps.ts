@@ -12,6 +12,8 @@ export const CHAT_STEPS = {
   LAYOUT: "Mise en page",
   // view_file, labelled « A regardé <nom> ».
   VIEWING: "Lecture d'un fichier joint",
+  // The chat's own: words arriving, no step from the server since.
+  WRITING: "Rédaction",
 } as const;
 
 export type ChatStepKey = keyof typeof CHAT_STEPS;
