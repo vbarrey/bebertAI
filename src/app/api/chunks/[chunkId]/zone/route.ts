@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { documentFile } from "@/lib/documents/file";
-import { boxToFractions, locateImageChunk, pageCacheKey, pdfPageInfo } from "@/lib/documents/pages";
+import { boxToFractions, locateOnImage, pageCacheKey, pdfPageInfo } from "@/lib/documents/pages";
 import { getPipelineConfig } from "@/lib/pipeline/runtime";
 import { apiUser } from "@/lib/session";
 
@@ -14,10 +14,11 @@ type RouteContext = {
 /**
  * Where a chunk sits: its document, its page and its box in fractions of the page from the top left corner, padded.
  * A PDF chunk has its box; an image chunk (read by the vision model, text only) is found by Tesseract on the image, the
- * first time only. No box when the page cannot be measured nor the text found.
+ * first time only. On an image, `?text=` (a passage quoted by the answer, 300 characters at most) is outlined instead
+ * of the whole chunk. No box when the page cannot be measured nor the text found.
  */
 export async function GET(
-    _request: Request,
+    request: Request,
     { params }: RouteContext,
 ) {
     const { user, error: authError } = await apiUser();
@@ -61,9 +62,10 @@ export async function GET(
 
     if (document.format === "PNG" || document.format === "JPEG") {
         const imagePath = await filePath();
-        box = imagePath && await locateImageChunk(
+        const quoted = new URL(request.url).searchParams.get("text")?.trim().slice(0, 300);
+        box = imagePath && await locateOnImage(
             imagePath,
-            { id: chunkId, text: chunk.text },
+            quoted || chunk.text,
             key,
             async () => (await getPipelineConfig()).parameters.extraction.ocrLanguages,
         ).catch((error) => {

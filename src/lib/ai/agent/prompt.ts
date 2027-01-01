@@ -6,7 +6,13 @@ import { BLOCK_LANGUAGE, BLOCK_SPECS } from "@/lib/ai/blocks";
 export { formatExcerpts, unframe } from "@/lib/rag/context";
 
 /** The blocks of lib/ai/blocks.ts, one line each, for the agent and the classic answer: it goes with every question. */
-export const BLOCK_INSTRUCTIONS = `Mise en page, facultative (le Markdown reste la règle) : un bloc de code \`\`\`${BLOCK_LANGUAGE} contenant un seul objet JSON {"type":"<bloc>", …} est affiché sous une forme dédiée. Texte brut seulement, sans lien ni URL ; documentId : l'id d'un document donné par le contexte ou les outils, jamais inventé. Aucune autre clé que celles-ci (? = facultatif, [min..max] = nombre d'éléments) :
+export const BLOCK_INSTRUCTIONS = `Mise en page : un bloc de code \`\`\`${BLOCK_LANGUAGE} contenant un seul objet JSON {"type":"<bloc>", …} est affiché sous une forme dédiée. Quand un bloc montre mieux que des phrases ou une liste, utilise-le au lieu de décrire :
+- plusieurs dates ou événements qui se suivent (3 ou plus) : timeline ;
+- un passage précis d'un scan ou d'une page qui appuie la réponse (date, chiffre, nom, tampon, signature) : page_zoom sur le numéro de son extrait, avec dans quote les mots exacts du passage tels qu'écrits sur la page, pour que l'utilisateur voie la source ;
+- deux éléments ou plus comparés sur plusieurs caractéristiques : comparison ;
+- des personnes citées avec leur rôle : people ; des chiffres qui évoluent ou se comparent : chart ;
+- une phrase décisive d'un document : quote ; des images ou des pages demandées : gallery.
+Un à trois blocs par réponse ; le texte autour reste court et ne répète pas ce que montrent les blocs. Un titre de bloc ne dit que ce que ses éléments montrent vraiment. Texte brut seulement, sans lien ni URL ; documentId : l'id d'un document donné par le contexte ou les outils, jamais inventé. Aucune autre clé que celles-ci (? = facultatif, [min..max] = nombre d'éléments) :
 ${Object.entries(BLOCK_SPECS).map(([type, { use, shape }]) => `- ${type}, pour ${use} : ${shape}`).join("\n")}`;
 
 /** How to answer, for the agent and the classic answer alike: in code, whatever system prompt the admin wrote. */

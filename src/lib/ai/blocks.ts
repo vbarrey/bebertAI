@@ -27,8 +27,11 @@ const sourceOrDocument = [
       : ref.documentId === undefined && ref.page === undefined && ref.box === undefined,
   { message: "Donner soit source seul, soit documentId" },
 ] as const;
+// With a source: the exact words of the passage to outline, as the page writes them (not the whole excerpt).
+const passage = text(300).optional();
 const pageRef = z.strictObject({
   source: source.optional(),
+  quote: passage,
   documentId: documentId.optional(),
   page: page.optional(),
   caption: text(200).optional(),
@@ -89,6 +92,7 @@ const quote = z.strictObject({
 const pageZoom = z.strictObject({
   type: z.literal("page_zoom"),
   source: source.optional(),
+  quote: passage,
   documentId: documentId.optional(),
   page: page.optional(),
   caption: text(200).optional(),
@@ -191,9 +195,9 @@ export const BLOCK_SPECS: { [T in BlockType]: { use: string; shape: string; exam
     example: { type: "quote", text: "Le régiment quitte Verdun à l'aube.", documentId: "ID", name: "Journal de marche.pdf", page: 12 },
   },
   page_zoom: {
-    use: "montrer la page d'un extrait, sa zone encadrée",
-    shape: "{source: numéro de l'extrait cité, caption?} ; sinon {documentId, page?, caption?, box?: {x, y, width, height} en fractions depuis le haut gauche}",
-    example: { type: "page_zoom", source: 2, caption: "La signature" },
+    use: "montrer sur la page un passage d'un extrait, encadré",
+    shape: "{source: numéro de l'extrait cité, quote?: les mots exacts du passage à encadrer, tels qu'écrits sur la page (une ligne ou deux, pas l'extrait entier), caption?} ; sinon {documentId, page?, caption?}, la page sans cadre. Jamais de box devinée : le cadre vient de quote",
+    example: { type: "page_zoom", source: 2, quote: "Tiger II: 1. Muster durch Luftschäden vernichtet.", caption: "Le premier Tiger II détruit" },
   },
   people: {
     use: "présenter des personnes",
@@ -222,7 +226,7 @@ export const BLOCK_SPECS: { [T in BlockType]: { use: string; shape: string; exam
   },
   compare_pages: {
     use: "mettre deux pages côte à côte",
-    shape: "{title?, left, right} ; chacun {source: numéro de l'extrait cité, caption?} ou {documentId, page?, caption?}",
+    shape: "{title?, left, right} ; chacun {source: numéro de l'extrait cité, quote?, caption?} ou {documentId, page?, caption?}",
     example: { type: "compare_pages", left: { source: 1, caption: "Avant" }, right: { documentId: "ID", page: 3, caption: "Après" } },
   },
 };
