@@ -20,7 +20,8 @@ export function MainLayout({
   banner,
 }: MainLayoutProps) {
   return (
-    <main className="flex h-screen bg-background">
+    // dvh: on a phone 100vh is taller than the visible area, the page scrolls and slides under the sticky header.
+    <main className="flex h-dvh bg-background">
       <MainSidebar tree={tree} user={user} />
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">

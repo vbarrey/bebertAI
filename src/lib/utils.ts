@@ -41,3 +41,8 @@ export function messageRoleToString(role: MessageRole): "user" | "assistant" | "
       return "system";
   }
 }
+
+/** An id for a message or file shown before the server has one: crypto.randomUUID needs HTTPS or localhost, getRandomValues does not. */
+export function localId(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}

@@ -20,6 +20,7 @@ import { takePendingQuestion } from "./pending-question";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { ChatProviderOption } from "@/lib/queries/chat-models";
+import { localId } from "@/lib/utils";
 
 type ChatProps = {
   conversationId: string;
@@ -175,14 +176,14 @@ export function Chat({ conversationId, title: initialTitle, messages, providersM
     setChatMessages([
       ...previousMessages,
       {
-        id: crypto.randomUUID(),
+        id: localId(),
         role: MessageRole.USER,
         content: message,
         status: MessageStatus.COMPLETED,
         createdAt: new Date(),
       },
       {
-        id: crypto.randomUUID(),
+        id: localId(),
         role: MessageRole.ASSISTANT,
         content: "",
         status: MessageStatus.PENDING,

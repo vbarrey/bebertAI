@@ -65,7 +65,8 @@ export function MessageList({ messages, isStreaming, hasIndexedDocuments, onAskA
 
   return (
     <div className="relative mx-auto min-h-0 w-full max-w-4xl flex-1">
-      <ScrollArea className="h-full">
+      {/* Radix wraps the content in a display: table box that grows to its widest child (a long code line): block keeps it to the column. */}
+      <ScrollArea className="h-full [&_[data-slot=scroll-area-viewport]>div]:!block">
         <div className="flex w-full flex-col gap-12 px-4 pt-12">
           {messages.map((message, index) => {
             const isLast = index === messages.length - 1;
@@ -109,7 +110,8 @@ export function MessageList({ messages, isStreaming, hasIndexedDocuments, onAskA
 
                 return (
                   <Bubble variant="ghost" align="start" key={message.id}>
-                    <BubbleContent className="text-base">
+                    {/* Full width, not fit-content: a wide block (a table) then scrolls inside its own frame instead of being clipped. */}
+                    <BubbleContent className="w-full text-base">
                       {/* Steps until the first words of the answer arrive. */}
                       {message.step && !message.content && message.status === MessageStatus.PENDING
                         ? <ChatProgress step={message.step} />
