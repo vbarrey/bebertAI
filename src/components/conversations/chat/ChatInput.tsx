@@ -154,7 +154,7 @@ export function ChatInput({
         }}
       >
         <InputGroup className="rounded-3xl has-[textarea]:rounded-3xl bg-background px-2 py-1.5 shadow-md dark:bg-input/30">
-          <InputGroupAddon align="inline-start" className="self-end pb-0.5 pl-0">
+          <InputGroupAddon align="inline-start" className="self-end pb-1 pl-0">
             <AttachButton onFiles={onFiles} />
           </InputGroupAddon>
 

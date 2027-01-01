@@ -122,9 +122,10 @@ export function AttachButton({ onFiles }: { onFiles: (files: File[]) => void }) 
     <button
       type="button"
       aria-label="Joindre des fichiers"
-      className="flex size-11 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground outline-none hover:bg-primary/85 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 sm:size-10"
+      // Same size and shape as the send button across the bar, a quiet fill: part of the bar, not a second one.
+      className="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-foreground outline-none hover:bg-border focus-visible:ring-2 focus-visible:ring-ring"
     >
-      <Plus className="size-5" aria-hidden />
+      <Plus className="size-4" aria-hidden />
     </button>
   );
 
