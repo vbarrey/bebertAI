@@ -71,7 +71,7 @@ describe("agent tools stay in the conversation scope", () => {
   });
 
   it("offers six read-only tools with JSON schemas", () => {
-    assert.deepEqual(tools.AGENT_TOOLS.map((tool) => tool.name), ["search", "list_documents", "read_document", "search_image", "validate_block", "view_file"]);
+    assert.deepEqual(tools.AGENT_TOOLS.map((tool) => tool.name), ["search", "list_documents", "read_document", "search_image", "get_block_spec", "validate_block", "view_file"]);
     for (const tool of tools.AGENT_TOOLS) assert.equal(tool.inputSchema.type, "object");
   });
 
@@ -184,6 +184,15 @@ describe("agent tools stay in the conversation scope", () => {
     assert.match(invalid.content, /items : /);
     assert.match(invalid.content, /"url"/);
     assert.equal((await run("validate_block", { block: "{" }, ctx)).content, "Bloc invalide :\n- JSON invalide");
+  });
+
+  it("get_block_spec gives the schema and an example of a block", async () => {
+    const ctx = context(b.outside.id, b.user.id);
+    const spec = (await run("get_block_spec", { type: "chart" }, ctx)).content;
+    assert.match(spec, /^Bloc chart, pour /);
+    assert.match(spec, /Schéma JSON : \{/);
+    assert.match(spec, /Exemple .*"type":"chart"/);
+    assert.equal((await run("get_block_spec", { type: "video" }, ctx)).isError, true);
   });
 
   // Last: its image documents would change the filters expected above.

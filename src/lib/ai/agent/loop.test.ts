@@ -60,7 +60,7 @@ describe("agent loop", () => {
 
     assert.equal(client.requests.length, 1);
     assert.equal(client.requests[0]!.toolChoice, "auto");
-    assert.deepEqual(client.requests[0]!.tools.map((tool) => tool.name), ["search", "list_documents", "read_document", "search_image", "validate_block", "view_file"]);
+    assert.deepEqual(client.requests[0]!.tools.map((tool) => tool.name), ["search", "list_documents", "read_document", "search_image", "get_block_spec", "validate_block", "view_file"]);
     assert.deepEqual(events, [{ type: "content", content: "Réponse [1]." }]);
     assert.equal(executed.length, 0);
   });
@@ -181,12 +181,17 @@ describe("agent loop", () => {
     assert.ok(step && step.type === "step" && step.step.label.length < 100);
   });
 
-  it("search_image and validate_block have their own steps", async () => {
-    const client = scriptedClient([callsTurn(call("1", "search_image", { requete: "chars" }), call("2", "validate_block", { block: "{}" })), answer("ok")]);
+  it("search_image, get_block_spec and validate_block have their own steps", async () => {
+    const client = scriptedClient([callsTurn(
+      call("1", "search_image", { requete: "chars" }),
+      call("2", "get_block_spec", { type: "chart" }),
+      call("3", "validate_block", { block: "{}" }),
+    ), answer("ok")]);
     const { events } = await run(client);
 
     assert.deepEqual(events.filter((event) => event.type === "step").map((event) => event.type === "step" && event.step), [
       { key: "SEARCHING_IMAGES", label: "Recherche d'images « chars »" },
+      { key: "LAYOUT", label: "Mise en page « chart »" },
       { key: "LAYOUT", label: "Mise en page" },
     ]);
   });
