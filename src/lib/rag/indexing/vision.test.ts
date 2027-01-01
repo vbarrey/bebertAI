@@ -6,7 +6,7 @@ import type { AIProviderClient } from "@/lib/ai/provider";
 import type { DescribeImageRequest, VisionClient } from "@/lib/ai/tools";
 import type { ChatRequestInput } from "@/lib/ai/types";
 
-import { OCR_PROMPT, readByOcr } from "./vision";
+import { cleanFolder, OCR_PROMPT, readByOcr, VISION_PROMPT, visionPrompt } from "./vision";
 
 const VISION = {
     mode: "ocr" as const,
@@ -95,5 +95,21 @@ describe("readByOcr", () => {
             readByOcr(ocrClient(new Error("model 'glm-ocr' not found")), describer([]), VISION, image, CONTEXT),
             /OCR de l'image par glm-ocr : .*not found/,
         );
+    });
+});
+
+describe("image context", () => {
+    it("drops the archive and download suffixes of the folder's parts", () => {
+        assert.equal(
+            cleanFolder("Archives/RH 8-1588 Panzerkampfwagen IV (Pzkpfw IV).zip.crdownload/scans.rar"),
+            "Archives/RH 8-1588 Panzerkampfwagen IV (Pzkpfw IV)/scans",
+        );
+        assert.equal(cleanFolder("Rapport v1.2/Tiger II"), "Rapport v1.2/Tiger II");
+    });
+
+    it("gives the vision model the name, the cleaned folder and the metadata", () => {
+        const prompt = visionPrompt({ name: "RH_8_1588_0002.jpg", folder: "Archives/RH 8-1588.zip", metadata: [["Titre", "Tiger"]] });
+        assert.ok(prompt.startsWith(VISION_PROMPT));
+        assert.match(prompt, /Fichier : RH_8_1588_0002\.jpg\nDossier : Archives\/RH 8-1588\nTitre : Tiger$/);
     });
 });
