@@ -5,7 +5,7 @@ import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
 import { Camera, FileText, FolderOpen, Images, Plus, X } from "lucide-react";
 
-import { cn } from "@/lib/utils";
+import { cn, localId } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -30,7 +30,7 @@ export type PendingFile = { key: string; file: File; error?: string };
 /** The files joined with those just added, each of these with its error when it cannot be sent. */
 export function addPendingFiles(previous: PendingFile[], added: File[]): PendingFile[] {
   const errors = attachmentErrors(added, previous.filter((file) => !file.error).length);
-  return [...previous, ...added.map((file, index) => ({ key: crypto.randomUUID(), file, error: errors[index] ?? undefined }))];
+  return [...previous, ...added.map((file, index) => ({ key: localId(), file, error: errors[index] ?? undefined }))];
 }
 
 /**

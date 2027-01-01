@@ -10,6 +10,7 @@ import { MAX_FILE_SIZE } from "@/lib/documents/upload-limits";
 import { isQueueDuplicate, nextToStart, type ConflictRule, type ImportStep } from "@/lib/documents/import-queue";
 import type { DriveItem } from "@/lib/google-drive/client";
 import type { DocumentImportConflictAction } from "@/types/document-import";
+import { localId } from "@/lib/utils";
 
 // Files hashed, checked or sent at once.
 const CONCURRENCY = 3;
@@ -131,7 +132,7 @@ export function useImportQueue({ addDocuments, onIndexingStarted, projectId }: O
 
   function base(name: string, relativePath: string | undefined, size: number | null) {
     return {
-      id: crypto.randomUUID(),
+      id: localId(),
       name,
       relativePath: relativePath && relativePath !== name ? relativePath : undefined,
       size,
