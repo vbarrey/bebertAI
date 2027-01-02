@@ -20,7 +20,9 @@ describe("toAnthropicChatRequest", () => {
             maxTokens: 1000,
         });
 
-        assert.equal(request.system, "Réponds en français.");
+        // Cached: the same system prompt comes with every question.
+        assert.deepEqual(request.system, [{ type: "text", text: "Réponds en français.", cache_control: { type: "ephemeral" } }]);
+        assert.equal("cache_control" in request, false);
         assert.deepEqual(request.messages.map((message) => message.role), ["user", "assistant", "user"]);
         assert.equal(request.max_tokens, 1000);
         assert.equal("temperature" in request, false);
@@ -85,7 +87,9 @@ describe("Anthropic tool calling", () => {
             ],
         });
 
-        assert.equal(request.system, "S");
+        assert.deepEqual(request.system, [{ type: "text", text: "S", cache_control: { type: "ephemeral" } }]);
+        // The conversation cached too: the next round of the agent sends it again.
+        assert.deepEqual(request.cache_control, { type: "ephemeral" });
         assert.deepEqual(request.tools, [{ name: "search", description: "Cherche", input_schema: tools[0].inputSchema }]);
         assert.deepEqual(request.tool_choice, { type: "none" });
         assert.deepEqual(request.messages, [

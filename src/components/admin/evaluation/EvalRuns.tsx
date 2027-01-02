@@ -18,7 +18,7 @@ import { Progress } from "@/components/ui/progress";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
-import { formatMark, formatShare } from "./format";
+import { formatDollars, formatMark, formatShare } from "./format";
 
 const POLL_INTERVAL_MS = 5000;
 const QUICK_SIZE = 40;
@@ -136,7 +136,12 @@ export function EvalRuns({ set }: { set: EvalSetDetail }) {
                     <div className="flex flex-col gap-1">
                       <Badge variant={RUN_STATUS[run.status].variant}>{RUN_STATUS[run.status].label}</Badge>
                       {running && run.total > 0 && <Progress value={(run.progress / run.total) * 100} aria-label="Questions évaluées" />}
-                      {running && run.total > 0 && <span className="text-xs text-muted-foreground tabular-nums">{run.progress} / {run.total}</span>}
+                      {running && run.total > 0 && (
+                        <span className="text-xs text-muted-foreground tabular-nums">
+                          {run.batchId ? "Réponses écrites, jugement en lot chez Anthropic" : `${run.progress} / ${run.total}`}
+                        </span>
+                      )}
+                      {run.summary?.cost && <span className="text-xs text-muted-foreground">{formatDollars(run.summary.cost)}</span>}
                       {run.errorMessage && <span className="text-xs text-muted-foreground">{run.errorMessage}</span>}
                     </div>
                   </TableCell>

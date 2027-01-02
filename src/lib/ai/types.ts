@@ -28,8 +28,13 @@ export interface Message {
     files?: MessageFile[];
 }
 
+/** The tokens a request was billed for (Anthropic): a cached prefix is written once, then read at a fraction. */
+export type TokenUsage = { input: number; cacheWrite: number; cacheRead: number; output: number };
+
 export interface ChatRequestInput {
   modelName: string;
+  // Told the tokens of each request once it ends (Anthropic only): the evaluation counts its cost.
+  onUsage?: (usage: TokenUsage) => void;
   messages: Message[];
   temperature?: number;
   maxTokens?: number;

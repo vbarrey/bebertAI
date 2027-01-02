@@ -1,6 +1,6 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { Capability } from "@prisma/client";
-import { AIModelInfo, ChatRequestInput, MessageFile } from "../types";
+import { AIModelInfo, ChatRequestInput, MessageFile, TokenUsage } from "../types";
 import type { DescribeImageRequest, ToolChatRequest } from "../tools";
 
 // No response length in the pipeline: room for the answer and the model thinking.
@@ -47,6 +47,24 @@ function thinkingParams(input: { modelName: string; think?: boolean; format?: Re
   };
 }
 
+/**
+ * The system prompt as a cached block: it is the same for every question (the agent's instructions, the blocks' specs,
+ * the tools before it), read at a tenth of the price while the cache lives (5 minutes, renewed by each read).
+ */
+function cachedSystem(system: string): Anthropic.TextBlockParam[] {
+  return [{ type: "text", text: system, cache_control: { type: "ephemeral" } }];
+}
+
+/** The tokens of a finished request. */
+export function toUsage(usage: Anthropic.Usage): TokenUsage {
+  return {
+    input: usage.input_tokens,
+    cacheWrite: usage.cache_creation_input_tokens ?? 0,
+    cacheRead: usage.cache_read_input_tokens ?? 0,
+    output: usage.output_tokens,
+  };
+}
+
 function fileBlock(file: MessageFile): Anthropic.ImageBlockParam | Anthropic.DocumentBlockParam {
   return file.type === "image"
     ? { type: "image", source: { type: "base64", media_type: file.mimeType, data: file.data } }
@@ -71,7 +89,7 @@ export function toAnthropicChatRequest(input: ChatRequestInput): Anthropic.Messa
   return {
     model: input.modelName,
     max_tokens: input.maxTokens ?? DEFAULT_MAX_TOKENS,
-    ...(system ? { system } : {}),
+    ...(system ? { system: cachedSystem(system) } : {}),
     messages: input.messages
       .filter((message) => message.role !== "system")
       .map((message) => ({ role: message.role as "user" | "assistant", content: userContent(message.content, message.files) })),
@@ -140,7 +158,9 @@ export function toAnthropicToolRequest(input: ToolChatRequest): Anthropic.Messag
   return {
     model: input.modelName,
     max_tokens: input.maxTokens ?? DEFAULT_MAX_TOKENS,
-    ...(system ? { system } : {}),
+    ...(system ? { system: cachedSystem(system) } : {}),
+    // The conversation so far cached too: each round of the agent sends it again with the new tool results after it.
+    cache_control: { type: "ephemeral" },
     messages,
     tools: input.tools.map((tool) => ({
       name: tool.name,

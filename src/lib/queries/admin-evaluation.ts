@@ -62,7 +62,7 @@ export async function getEvalSet(setId: string) {
       questions: { orderBy: { position: "asc" }, select: { id: true, position: true, category: true, holdout: true, status: true, turns: true } },
       runs: {
         orderBy: { createdAt: "desc" },
-        select: { id: true, name: true, scope: true, status: true, progress: true, total: true, summary: true, errorMessage: true, createdAt: true, overrides: true },
+        select: { id: true, name: true, scope: true, status: true, progress: true, total: true, summary: true, errorMessage: true, createdAt: true, overrides: true, batchId: true },
       },
     },
   });
@@ -88,7 +88,7 @@ export async function getEvalRun(runId: string) {
     where: { id: runId },
     select: {
       id: true, setId: true, name: true, scope: true, status: true, progress: true, total: true, summary: true, errorMessage: true,
-      createdAt: true, finishedAt: true, overrides: true, proposals: true,
+      createdAt: true, finishedAt: true, overrides: true, proposals: true, batchId: true,
       set: { select: { name: true, runs: { where: { status: "COMPLETED" }, orderBy: { createdAt: "desc" }, select: { id: true, name: true } } } },
       results: {
         select: { id: true, turns: true, error: true, question: { select: { id: true, position: true, category: true, holdout: true } } },

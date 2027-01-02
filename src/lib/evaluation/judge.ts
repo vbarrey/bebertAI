@@ -1,6 +1,6 @@
 import type { EvalCategory } from "@prisma/client";
 
-import type { AIProviderClient } from "@/lib/ai/provider";
+import type { ChatRequestInput } from "@/lib/ai/types";
 
 import { JUDGE_MODEL } from "./generate";
 import { CATEGORY_LABELS, JUDGE_CRITERIA, type JudgeMarks, type ResultTurn } from "./types";
@@ -38,7 +38,7 @@ const OUTPUT_FORMAT = {
 };
 
 /** What the judge reads: each turn, what was expected, the answer, its tool calls and its excerpts. */
-export function judgePrompt(category: EvalCategory, turns: readonly ResultTurn[], documentNames: Record<string, string>): string {
+export function judgeBody(category: EvalCategory, turns: readonly ResultTurn[], documentNames: Record<string, string>): string {
   const body = turns.map((result, index) => {
     const { turn } = result;
     const excerpts = result.excerpts
@@ -65,30 +65,30 @@ ${result.answer}
 </tour>`;
   }).join("\n\n");
 
-  return `${INSTRUCTIONS}
-
-Catégorie de la question : ${CATEGORY_LABELS[category]}. Rends exactement ${turns.length} tour(s), dans l'ordre.
+  return `Catégorie de la question : ${CATEGORY_LABELS[category]}. Rends exactement ${turns.length} tour(s), dans l'ordre.
 
 ${body}`;
 }
 
+/**
+ * The judge's request for one question: the instructions as the system prompt, the same for every question and cached,
+ * the question's turns after them.
+ */
+export function judgeRequest(category: EvalCategory, turns: readonly ResultTurn[], documentNames: Record<string, string>): ChatRequestInput {
+  return {
+    modelName: JUDGE_MODEL,
+    think: true,
+    maxTokens: 16_000,
+    format: OUTPUT_FORMAT,
+    messages: [{ role: "system", content: INSTRUCTIONS }, { role: "user", content: judgeBody(category, turns, documentNames) }],
+  };
+}
+
 const clamp = (score: number) => Math.min(5, Math.max(1, Math.round(score)));
 
-/** The judge's marks of each turn, in their order; throws when it does not mark every turn. */
-export async function judgeTurns(client: AIProviderClient, category: EvalCategory, turns: readonly ResultTurn[], documentNames: Record<string, string>): Promise<JudgeMarks[]> {
-  const once = async () => {
-    let text = "";
-    for await (const chunk of client.chat({
-      modelName: JUDGE_MODEL,
-      think: true,
-      maxTokens: 16_000,
-      format: OUTPUT_FORMAT,
-      messages: [{ role: "user", content: judgePrompt(category, turns, documentNames) }],
-    })) text += chunk.content;
-
-    const marks = (JSON.parse(text) as { turns: JudgeMarks[] }).turns;
-    if (marks.length !== turns.length) throw new Error(`Le juge a noté ${marks.length} tour(s) sur ${turns.length}.`);
-    return marks.map((turn) => Object.fromEntries(JUDGE_CRITERIA.map((criterion) => [criterion, { score: clamp(turn[criterion].score), reason: turn[criterion].reason }])) as JudgeMarks);
-  };
-  return once().catch(once);
+/** The marks of each turn from the judge's answer, in their order; throws when it does not mark every turn. */
+export function parseMarks(text: string, count: number): JudgeMarks[] {
+  const marks = (JSON.parse(text) as { turns: JudgeMarks[] }).turns;
+  if (marks.length !== count) throw new Error(`Le juge a noté ${marks.length} tour(s) sur ${count}.`);
+  return marks.map((turn) => Object.fromEntries(JUDGE_CRITERIA.map((criterion) => [criterion, { score: clamp(turn[criterion].score), reason: turn[criterion].reason }])) as JudgeMarks);
 }
