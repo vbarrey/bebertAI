@@ -1,4 +1,7 @@
-import { PipelineParametersSchema, type PipelineParameters } from "@/lib/pipeline/parameters";
+import { PipelineParametersSchema, REINDEX_STEPS, type PipelineParameters } from "@/lib/pipeline/parameters";
+
+// The evaluation searches the index as it is: a variant cannot change how it was made (nor where files are imported).
+const FIXED_STEPS: readonly string[] = [...REINDEX_STEPS, "import"];
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -25,6 +28,8 @@ export function applyOverrides(pipeline: PipelineParameters, json: string): { ov
     }
   }
   if (!isObject(overrides)) return { error: "Les modifications doivent être un objet JSON, par exemple {\"retrieval\": {\"topK\": 8}}." };
+  const fixed = Object.keys(overrides).filter((key) => FIXED_STEPS.includes(key));
+  if (fixed.length > 0) return { error: `Une variante ne peut pas changer ${fixed.join(", ")} : l'évaluation cherche dans l'index tel qu'il a été construit (réindexer d'abord).` };
 
   const parsed = PipelineParametersSchema.safeParse(deepMerge(pipeline, overrides));
   if (!parsed.success) {

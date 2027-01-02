@@ -650,8 +650,10 @@ model EvalRun {
   // Questions answered and judged so far, out of `total`.
   progress     Int          @default(0)
   total        Int
-  // RunSummary (src/lib/evaluation/summary.ts), once done.
+  // RunSummary (src/lib/evaluation/measures.ts), once done.
   summary      Json?
+  // Improvements (src/lib/evaluation/propose.ts) Claude Opus proposed from this run, kept to be read again.
+  proposals    Json?
   errorMessage String?
   createdAt    DateTime     @default(now())
   finishedAt   DateTime?
