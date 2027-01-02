@@ -11,6 +11,10 @@ export const MAX_RESULT_CHARS = 60_000;
 export const FILE_RESULT_CHARS = 6_000;
 const MAX_LABEL_QUERY = 80;
 
+// Told with the results of the last tool round: without it, a model often answers the round without tools with nothing.
+export const LAST_ROUND_NOTE = "\n\n[Limite d'outils atteinte : réponds maintenant à la question avec ce que tu as déjà, sans appeler d'outil.]";
+export const EMPTY_FINAL_ANSWER = "Réponse vide après la recherche dans les documents : reformulez ou précisez la question.";
+
 // Same words as the classic answer cut by its limit (anthropic/provider.ts).
 export const EMPTY_ANSWER_MAX_TOKENS = "Réponse vide : la limite de tokens a été atteinte avant la réponse (réflexion du modèle ?). L'administrateur doit augmenter le nombre maximal de tokens (Administration > Pipeline).";
 
@@ -83,6 +87,9 @@ export async function* runAgentLoop({
   const readDocuments = new Set<string>();
   let resultChars = 0;
 
+  // The round without tools gets one more try when it answers nothing.
+  let emptyFinals = 0;
+
   for (let round = 0; ; round++) {
     const toolChoice = round < rounds ? "auto" : "none";
     let text = "";
@@ -103,6 +110,11 @@ export async function* runAgentLoop({
 
     // Cut while thinking or writing its calls: an empty answer must not be saved as complete.
     if (cut && !text && calls.length === 0) throw new Error(EMPTY_ANSWER_MAX_TOKENS);
+
+    if (toolChoice === "none" && !text.trim()) {
+      if (++emptyFinals > 1) throw new Error(EMPTY_FINAL_ANSWER);
+      continue;
+    }
 
     // Calls asked once tools are off cannot run: the text is the answer.
     if (calls.length === 0 || toolChoice === "none") return;
@@ -134,6 +146,8 @@ export async function* runAgentLoop({
       if (sources.excerpts.length > before) yield { type: "sources", sources: sources.sources() };
     }
 
+    const last = results.at(-1);
+    if (round === rounds - 1 && last) results[results.length - 1] = { ...last, content: last.content + LAST_ROUND_NOTE };
     messages.push({ role: "tool", results });
   }
 }
