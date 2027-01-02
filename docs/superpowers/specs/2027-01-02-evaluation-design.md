@@ -66,7 +66,8 @@ Pour « sans réponse », il reçoit la liste des dossiers du corpus et invente 
 sujets. Les identifiants rendus sont vérifiés (pages du dossier donné seulement).
 
 Relecture : chaque question est *à relire*, *validée* ou *écartée* ; on peut corriger question et référence de chaque
-tour. Le jeu est figé dès qu'une évaluation l'utilise.
+tour. Le jeu n'est pas figé (une évaluation révèle souvent une question mal posée) : chaque résultat garde les tours tels
+qu'ils ont été posés, et une comparaison ne porte que sur les questions posées à l'identique des deux côtés.
 
 Coût : environ 170 appels d'Opus sur ~5 000 tokens, quelques dollars.
 
