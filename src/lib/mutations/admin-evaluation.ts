@@ -5,13 +5,15 @@
 
 import { randomInt } from "node:crypto";
 import { revalidatePath } from "next/cache";
-import { DocumentScope, EvalQuestionStatus, IndexingStatus, Prisma } from "@prisma/client";
+import { DocumentScope, EvalQuestionStatus, EvalRunScope, IndexingStatus, JobStatus, Prisma } from "@prisma/client";
 import { z } from "zod";
 
 import { CORPUS_SIZE, QUESTION_PLAN, sampleCorpus, seededRandom } from "@/lib/evaluation/corpus";
+import { applyOverrides } from "@/lib/evaluation/overrides";
 import { EvalTurnsSchema } from "@/lib/evaluation/types";
+import { getPipelineConfig } from "@/lib/pipeline/runtime";
 import { prisma } from "@/lib/prisma";
-import { enqueueEvalSetGeneration } from "@/lib/queue/evaluation";
+import { enqueueEvalRun, enqueueEvalSetGeneration } from "@/lib/queue/evaluation";
 import { requireAdmin } from "@/lib/session";
 
 type Result = { error?: string };
@@ -107,5 +109,68 @@ export async function reviewEvalQuestion(questionId: string, review: z.input<typ
 
   await prisma.evalQuestion.update({ where: { id: questionId }, data: { status, turns } });
   revalidatePath(`${PAGE}/${question.setId}`);
+  return {};
+}
+
+/** Queues an evaluation of the set's validated questions (of `scope`), with the pipeline and the JSON changes over it. */
+export async function createEvalRun(setId: string, input: { name: string; scope: EvalRunScope; overrides: string }): Promise<Result & { runId?: string }> {
+  await requireAdmin();
+
+  const name = typeof input?.name === "string" ? input.name.trim() : "";
+  if (!name || name.length > 80) return { error: "Donnez un nom de 1 à 80 caractères." };
+  if (!Object.values(EvalRunScope).includes(input.scope)) return { error: "Sélection de questions invalide." };
+  const set = typeof setId === "string" ? await prisma.evalSet.findUnique({ where: { id: setId }, select: { status: true } }) : null;
+  if (!set) return { error: "Ce jeu n'existe plus." };
+  if (set.status !== "READY") return { error: "Les questions du jeu ne sont pas encore écrites." };
+  if (await prisma.evalQuestion.count({ where: { setId, status: EvalQuestionStatus.VALIDATED } }) === 0) {
+    return { error: "Aucune question validée : relisez les questions d'abord." };
+  }
+
+  const variant = applyOverrides((await getPipelineConfig()).parameters, typeof input.overrides === "string" ? input.overrides : "");
+  if ("error" in variant) return { error: variant.error };
+
+  const run = await prisma.evalRun.create({
+    data: {
+      setId,
+      name,
+      scope: input.scope,
+      overrides: variant.overrides as Prisma.InputJsonValue,
+      parameters: variant.parameters as Prisma.InputJsonValue,
+      total: 0,
+    },
+  });
+  try {
+    await enqueueEvalRun(run.id);
+  } catch (error) {
+    console.error("Evaluation run not queued:", error);
+    await prisma.evalRun.delete({ where: { id: run.id } });
+    return { error: "L'évaluation n'a pas pu être lancée (file d'attente injoignable)." };
+  }
+  revalidatePath(`${PAGE}/${setId}`);
+  return { runId: run.id };
+}
+
+/** Stops a queued or running evaluation after the questions being answered; its results so far are kept. */
+export async function cancelEvalRun(runId: string): Promise<Result> {
+  await requireAdmin();
+
+  const run = typeof runId === "string" ? await prisma.evalRun.findUnique({ where: { id: runId }, select: { setId: true, status: true } }) : null;
+  if (!run) return { error: "Cette évaluation n'existe plus." };
+  if (run.status === JobStatus.QUEUED || run.status === JobStatus.RUNNING) {
+    await prisma.evalRun.update({ where: { id: runId }, data: { status: JobStatus.CANCELLED } });
+  }
+  revalidatePath(`${PAGE}/${run.setId}`);
+  return {};
+}
+
+/** Deletes an evaluation and its results; not while it runs (stop it first). */
+export async function deleteEvalRun(runId: string): Promise<Result> {
+  await requireAdmin();
+
+  const run = typeof runId === "string" ? await prisma.evalRun.findUnique({ where: { id: runId }, select: { setId: true, status: true } }) : null;
+  if (!run) return { error: "Cette évaluation n'existe plus." };
+  if (run.status === JobStatus.QUEUED || run.status === JobStatus.RUNNING) return { error: "Arrêtez l'évaluation avant de la supprimer." };
+  await prisma.evalRun.delete({ where: { id: runId } });
+  revalidatePath(`${PAGE}/${run.setId}`);
   return {};
 }

@@ -20,7 +20,7 @@ const TABLES = [
 ];
 const DEFERRED = { table: "AIProvider", column: "defaultModelId" };
 // Created after the last SQLite version: nothing to copy.
-const POSTGRES_ONLY = ["MessageAttachment", "KnowledgeSource", "KnowledgeSourceFolder", "EvalSet", "EvalQuestion"];
+const POSTGRES_ONLY = ["MessageAttachment", "KnowledgeSource", "KnowledgeSourceFolder", "EvalSet", "EvalQuestion", "EvalRun", "EvalResult"];
 
 // Values per INSERT: PostgreSQL takes 65,535 parameters at most.
 const PARAMETERS_PER_INSERT = 30_000;

@@ -594,6 +594,7 @@ model EvalSet {
   createdAt    DateTime      @default(now())
   finishedAt   DateTime?
   questions    EvalQuestion[]
+  runs         EvalRun[]
 }
 
 enum EvalSetStatus {
@@ -614,6 +615,7 @@ model EvalQuestion {
   holdout   Boolean            @default(false)
   status    EvalQuestionStatus @default(TO_REVIEW)
   updatedAt DateTime           @updatedAt
+  results   EvalResult[]
 
   @@index([setId, position])
 }
@@ -632,4 +634,51 @@ enum EvalQuestionStatus {
   TO_REVIEW
   VALIDATED
   DISCARDED
+}
+
+// One evaluation of the validated questions of a set, with the pipeline or a variant of it.
+model EvalRun {
+  id           String       @id @default(cuid())
+  setId        String
+  set          EvalSet      @relation(fields: [setId], references: [id], onDelete: Cascade)
+  name         String
+  scope        EvalRunScope
+  // What the admin changed (a part of PipelineParameters), and the whole pipeline it gave at the start.
+  overrides    Json
+  parameters   Json
+  status       JobStatus    @default(QUEUED)
+  // Questions answered and judged so far, out of `total`.
+  progress     Int          @default(0)
+  total        Int
+  // RunSummary (src/lib/evaluation/summary.ts), once done.
+  summary      Json?
+  errorMessage String?
+  createdAt    DateTime     @default(now())
+  finishedAt   DateTime?
+  results      EvalResult[]
+
+  @@index([setId, createdAt])
+}
+
+enum EvalRunScope {
+  ALL
+  TRAIN
+  HOLDOUT
+  QUICK
+}
+
+model EvalResult {
+  id         String       @id @default(cuid())
+  runId      String
+  run        EvalRun      @relation(fields: [runId], references: [id], onDelete: Cascade)
+  questionId String
+  question   EvalQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  // ResultTurn[] (src/lib/evaluation/types.ts): the turns asked (as they were then), the answers, their trace,
+  // measures and the judge's marks.
+  turns      Json
+  // The question failed (provider error…): why.
+  error      String?
+  createdAt  DateTime     @default(now())
+
+  @@unique([runId, questionId])
 }

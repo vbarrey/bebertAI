@@ -15,7 +15,8 @@ import { searchDocuments } from "@/lib/rag/retrieval/search";
 import { supportsToolCalling } from "@/lib/ai/tools";
 import { runAgentLoop, withClassicFallback } from "@/lib/ai/agent/loop";
 import { agentMessages, ANSWER_STYLE, BLOCK_INSTRUCTIONS } from "@/lib/ai/agent/prompt";
-import { SourceRegistry } from "@/lib/ai/agent/tools";
+import { runTool, SourceRegistry } from "@/lib/ai/agent/tools";
+import type { ToolCall } from "@/lib/ai/tools";
 import { withAttachments } from "@/lib/attachments/attachments";
 
 type PipelineModel = { providerId: string; modelName: string };
@@ -53,6 +54,7 @@ export async function* generateAssistantResponse({
   userId,
   message,
   history,
+  evaluation,
 }: {
   conversationId: string;
   // The owner of the conversation: their collection.
@@ -60,10 +62,13 @@ export async function* generateAssistantResponse({
   message: string;
   // Conversation messages, the last one being the user message to answer.
   history: (PrismaMessage & { attachments: MessageAttachment[] })[];
+  // The evaluation (src/lib/evaluation/run.ts): the pipeline to answer with instead of the saved one, the registry its
+  // excerpts are read from afterwards, and each tool call of the agent.
+  evaluation?: { parameters: PipelineParameters; sources: SourceRegistry; onToolCall: (call: ToolCall) => void };
 }): AsyncGenerator<ChatStreamEvent> {
   yield { type: "step", step: { key: "ANALYZING" } };
 
-  const { parameters } = await getPipelineConfig();
+  const { parameters } = evaluation ?? await getPipelineConfig();
   const { generation, agent } = parameters;
 
   const { generationModel, smallModel: translationModel } = await getConversationModels(conversationId, parameters);
@@ -90,7 +95,7 @@ export async function* generateAssistantResponse({
   const excerpts = await searchDocuments({ query, documents, userId, parameters, translationModel });
 
   // One per answer, numbering the first pass then the agent's excerpts: the "[n]" of the answer point into it.
-  const sources = new SourceRegistry();
+  const sources = evaluation?.sources ?? new SourceRegistry();
   const firstPass = sources.add(excerpts);
 
   // Sent before the answer: its "[n]" link to them as it streams (only the cited ones are listed).
@@ -153,5 +158,11 @@ export async function* generateAssistantResponse({
     },
     sources,
     maxToolRounds: agent.maxToolRounds,
+    ...(evaluation && {
+      execute: (call: ToolCall, context: Parameters<typeof runTool>[1], registry: SourceRegistry) => {
+        evaluation.onToolCall(call);
+        return runTool(call, context, registry);
+      },
+    }),
   }), classic);
 }
