@@ -16,8 +16,6 @@ import { EvalTurnsSchema, type EvalTurn, type ExcerptTrace, type ResultTurn, typ
 // Questions answered at once: each turn is a generation with tools, then the judge.
 const CONCURRENCY = 3;
 export const QUICK_SIZE = 40;
-// Text of an excerpt kept in a result: what the judge reads, and the page shows.
-const STORED_EXCERPT_CHARS = 1500;
 // Questions failing in a row before the run stops: the provider is out of reach, or out of credit.
 const MAX_FAILURES_IN_A_ROW = 5;
 export const CONVERSATION_TITLE = "Évaluation en cours";
@@ -73,7 +71,8 @@ async function answerTurns(turns: EvalTurn[], context: { conversationId: string;
       documentId: excerpt.documentId,
       documentName: excerpt.documentName,
       page: excerpt.chunkPage,
-      text: excerpt.text.slice(0, STORED_EXCERPT_CHARS),
+      // Whole: the judge checks the answer against what the model read.
+      text: excerpt.text,
     }));
     const first = Math.min(firstPass ?? 0, excerpts.length);
     results.push({

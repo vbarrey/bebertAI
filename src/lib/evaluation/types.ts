@@ -44,7 +44,7 @@ export const TOOL_LABELS: Record<(typeof EVAL_TOOLS)[number], string> = {
 /** A tool call of the agent, as it asked it. */
 export type ToolTrace = { name: string; input: Record<string, unknown> };
 
-/** An excerpt given to the model, by its number in the answer; its text cut for storage. */
+/** An excerpt given to the model, by its number in the answer, with its whole text. */
 export type ExcerptTrace = { number: number; documentId: string; documentName: string; page: number | null; text: string };
 
 /** What is measured without the judge. Null parts do not apply to the turn (no expected page, no zoom…). */

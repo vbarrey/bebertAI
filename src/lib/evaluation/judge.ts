@@ -5,8 +5,9 @@ import type { AIProviderClient } from "@/lib/ai/provider";
 import { JUDGE_MODEL } from "./generate";
 import { CATEGORY_LABELS, JUDGE_CRITERIA, type JudgeMarks, type ResultTurn } from "./types";
 
-// Text of an excerpt shown to the judge.
-const EXCERPT_CHARS = 1500;
+// Text of an excerpt shown to the judge: a first pass excerpt (chunk and neighbours) fits; a whole document read by
+// read_document is cut, and the judge is told so.
+const EXCERPT_CHARS = 8000;
 
 const INSTRUCTIONS = `Tu évalues BebertAI, un assistant de recherche documentaire sur des archives de la Seconde Guerre mondiale (scans d'archives allemandes transcrits par un modèle de vision). Il répond en français, cite ses extraits par leur numéro entre crochets [n], et peut afficher des blocs (\`\`\`bebert-block : frise timeline, zoom page_zoom sur un passage d'un scan, galerie gallery, comparaison, citation…). Avant de répondre, il cherche des extraits ; il peut ensuite appeler des outils (search, search_image, list_documents, read_document, get_block_spec, validate_block).
 
@@ -41,7 +42,7 @@ export function judgePrompt(category: EvalCategory, turns: readonly ResultTurn[]
   const body = turns.map((result, index) => {
     const { turn } = result;
     const excerpts = result.excerpts
-      .map((excerpt) => `<extrait numero="${excerpt.number}" document="${excerpt.documentName}"${excerpt.page ? ` page="${excerpt.page}"` : ""}${excerpt.number > result.firstPass ? ' origine="outil"' : ""}>\n${excerpt.text.slice(0, EXCERPT_CHARS)}\n</extrait>`)
+      .map((excerpt) => `<extrait numero="${excerpt.number}" document="${excerpt.documentName}"${excerpt.page ? ` page="${excerpt.page}"` : ""}${excerpt.number > result.firstPass ? ' origine="outil"' : ""}>\n${excerpt.text.slice(0, EXCERPT_CHARS)}${excerpt.text.length > EXCERPT_CHARS ? "\n[… suite non montrée ici, mais lue par l'assistant]" : ""}\n</extrait>`)
       .join("\n");
     const calls = result.tools.length ? result.tools.map((call) => `- ${call.name} ${JSON.stringify(call.input)}`).join("\n") : "aucun";
     return `<tour numero="${index + 1}">
