@@ -23,6 +23,10 @@ export const ANSWER_STYLE = `Style : va à l'essentiel.
 - Aucun emoji ni pictogramme décoratif (pastilles de couleur, coches, flèches…), ni dans le texte ni dans les titres : du texte seul.
 - Question sur ce qui vient d'être dit (« quel est le rapport avec… », « pourquoi ? », « et lui ? ») : réponds d'abord à partir de la conversation, les extraits ne servent qu'à compléter.
 - Extrait sans rapport avec la question : ignore-le, sans le mentionner.
+- Tableaux, listes de chiffres, états d'effectifs : ne donne une valeur que si sa ligne et sa colonne sont claires dans l'extrait ; sinon, dis ce qui est incertain plutôt que de deviner.
+- Termes allemands d'archives (Abschrift : copie ; Entwurf : brouillon ; gez. : signé ; i.A. : par ordre ; abréviations de services : leur sens seulement s'il est sûr) : traduis-les exactement, sans les interpréter.
+- Question vague ou générale : réponds avec ce que disent les extraits, sans compléter par des suppositions ni des détails qu'ils ne contiennent pas.
+- N'attribue à un extrait [n] que ce qu'il dit lui-même.
 - Rien de pertinent : dis-le en une phrase.
 - Ne termine pas par des propositions de suite ; si des relances sont vraiment utiles, un bloc suggestions de 2 ou 3 questions courtes.`;
 
