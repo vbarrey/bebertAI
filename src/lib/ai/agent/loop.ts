@@ -2,7 +2,10 @@ import { ToolsUnsupportedError, type ToolCall, type ToolCallingClient, type Tool
 import type { ChatSource, MessageFile } from "@/lib/ai/types";
 import { AGENT_TOOLS, runTool, type AgentContext, type SourceRegistry, type ToolOutcome } from "./tools";
 
-export const MAX_TOOL_ROUNDS = 4;
+// A ceiling against a model going round in circles; MAX_RESULT_CHARS is what really bounds an answer.
+export const MAX_TOOL_ROUNDS = 10;
+// From this round (the 5th) the search is shown as a deeper one: the user knows why the answer takes longer.
+export const DEEP_FROM_ROUND = 4;
 // Calls run per round, the others answered as refused: a model asking 30 reads at once does not get them.
 export const MAX_CALLS_PER_ROUND = 4;
 // Characters of tool results sent back over the whole answer, checked before each call.
@@ -18,7 +21,7 @@ export const EMPTY_FINAL_ANSWER = "Réponse vide après la recherche dans les do
 // Same words as the classic answer cut by its limit (anthropic/provider.ts).
 export const EMPTY_ANSWER_MAX_TOKENS = "Réponse vide : la limite de tokens a été atteinte avant la réponse (réflexion du modèle ?). L'administrateur doit augmenter le nombre maximal de tokens (Administration > Pipeline).";
 
-export type AgentStep = { key: "SEARCHING" | "SEARCHING_IMAGES" | "LISTING" | "READING" | "LAYOUT" | "VIEWING"; label: string };
+export type AgentStep = { key: "SEARCHING" | "SEARCHING_IMAGES" | "LISTING" | "READING" | "LAYOUT" | "VIEWING"; label: string; deep?: boolean };
 
 // Same shapes as the chat stream events they become.
 export type AgentEvent =
@@ -57,6 +60,11 @@ function stepOf(call: ToolCall, readDocuments: Set<string>): AgentStep {
     default:
       return { key: "LISTING", label: "Liste des documents" };
   }
+}
+
+/** A step of a round from DEEP_FROM_ROUND on, told as a deeper search. */
+export function deepen(step: AgentStep, round: number): AgentStep {
+  return round < DEEP_FROM_ROUND ? step : { ...step, label: `Recherche approfondie · ${step.label}`, deep: true };
 }
 
 /**
@@ -135,11 +143,11 @@ export async function* runAgentLoop({
       }
 
       const viewing = call.name === "view_file";
-      if (!viewing) yield { type: "step", step: stepOf(call, readDocuments) };
+      if (!viewing) yield { type: "step", step: deepen(stepOf(call, readDocuments), round) };
 
       const before = sources.excerpts.length;
       const { label, ...result } = await execute(call, context, sources);
-      if (viewing) yield { type: "step", step: { key: "VIEWING", label: label ?? "Fichier introuvable" } };
+      if (viewing) yield { type: "step", step: deepen({ key: "VIEWING", label: label ?? "Fichier introuvable" }, round) };
       resultChars += result.content.length + filesChars(result.files);
       results.push(result);
       if (call.name === "read_document" && !result.isError) readDocuments.add(String(call.input.id));

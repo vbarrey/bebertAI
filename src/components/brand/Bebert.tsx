@@ -33,6 +33,8 @@ const POSES: Record<BebertExpression, { left: Arm; right: Arm; eyes: Stroke[]; m
   reading: { left: LEFT_DOWN, right: arm("M88 74 Q94 77 95 80", 95, 80, 0), eyes: [dot(58, 42, 5), dot(74, 42, 5)], mouth: SLIT },
   // Placing a card among the blocks it lays out, at its right.
   layout: { left: LEFT_DOWN, right: arm("M88 68 Q97 63 99 58", 100, 56), eyes: [dot(59, 40, 5), dot(75, 40, 5)], mouth: SLIT },
+  // A longer search: the magnifier held up, swept across.
+  deep: { left: LEFT_DOWN, right: arm("M88 67 Q95 64 96 59", 96, 58), eyes: [dot(60, 37, 5), dot(76, 37, 5)], mouth: SLIT },
   happy: {
     left: arm("M34 66 Q22 60 20 48", 20, 44),
     right: RIGHT_UP,
@@ -203,6 +205,8 @@ export function Bebert({ expression = "idle", size = 64, animated = true, classN
         ? { x: [null, -2, 0], y: [null, 2, 0], transition: loop(3) }
         : expression === "layout"
           ? { x: [null, 2, 0], y: [null, 1, 0], transition: loop(1.6) }
+        : expression === "deep"
+          ? { x: [null, 3, -2, 0], y: [null, -1, 0, 0], transition: loop(1.4) }
         : { x: 0, y: 0, transition: SPRING };
 
   const fade = live ? { duration: 0.25 } : STILL;
@@ -298,6 +302,23 @@ export function Bebert({ expression = "idle", size = 64, animated = true, classN
               >
                 <rect x={93} y={66} width={20} height={26} rx={3} fill={PAPER} stroke="currentColor" strokeWidth={3} />
                 <path d="M98 74 H108 M98 79 H108 M98 84 H104" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" />
+              </motion.g>
+
+              {/* The magnifier, swept from side to side with a glint of yellow in its lens. */}
+              <motion.g
+                initial={false}
+                animate={{ opacity: expression === "deep" ? 1 : 0, scale: expression === "deep" ? 1 : 0.6 }}
+                transition={live ? { opacity: fade, default: SPRING } : STILL}
+              >
+                <motion.g
+                  initial={{ x: 0 }}
+                  animate={live && expression === "deep" ? { x: [0, 6, -2, 0] } : { x: 0 }}
+                  transition={live && expression === "deep" ? loop(1.4) : STILL}
+                >
+                  <path d="M97 56 L102 48" fill="none" stroke="currentColor" strokeWidth={5} strokeLinecap="round" />
+                  <circle cx={108} cy={38} r={11} fill={PAPER} stroke="currentColor" strokeWidth={3.5} />
+                  <path d="M102 35 Q104 30 110 31" fill="none" stroke={SIGNAL} strokeWidth={3} strokeLinecap="round" />
+                </motion.g>
               </motion.g>
 
               {/* Two blocks laid out, the yellow card coming down into its place over and over. */}
