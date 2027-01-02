@@ -16,9 +16,15 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { EvalRunActions } from "./EvalRunActions";
 import { RUN_STATUS } from "./EvalRuns";
-import { formatMark, formatShare } from "./format";
+import { formatDollars, formatMark, formatShare } from "./format";
 
 const POLL_INTERVAL_MS = 5000;
+
+type Cost = NonNullable<NonNullable<Run["summary"]>["cost"]>;
+const tokens = (count: number) => `${(count / 1000).toFixed(0)} k`;
+/** The tokens behind the cost: how much of the input the cache served. */
+const usageHint = ({ answers: { usage } }: Cost) =>
+  `Réponses : ${tokens(usage.input)} tokens d'entrée, ${tokens(usage.cacheWrite)} écrits dans le cache, ${tokens(usage.cacheRead)} lus depuis le cache, ${tokens(usage.output)} de sortie`;
 const ORDERS = { worst: "Les moins bonnes d'abord", position: "Dans l'ordre du jeu" } as const;
 
 type Result = Run["results"][number];
@@ -68,8 +74,10 @@ export function EvalRunDetail({ run }: { run: Run }) {
           {run.overrides !== "{}" && <pre className="max-h-48 overflow-auto rounded-md bg-muted p-2 text-xs break-words whitespace-pre-wrap">{run.overrides}</pre>}
           {running && run.total > 0 && (
             <div className="flex items-center gap-2">
-              <Progress value={(run.progress / run.total) * 100} aria-label="Questions évaluées" />
-              <span className="text-xs text-muted-foreground tabular-nums">{run.progress} / {run.total}</span>
+              <Progress value={(run.progress / run.total) * 100} aria-label="Questions répondues" />
+              <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                {run.batchId ? "Réponses écrites ; Claude Opus les juge en lot (à moitié prix, en général moins d'une heure)" : `${run.progress} / ${run.total} réponses`}
+              </span>
             </div>
           )}
           {run.errorMessage && <p className="text-sm text-destructive">{run.errorMessage}</p>}
@@ -84,6 +92,7 @@ export function EvalRunDetail({ run }: { run: Run }) {
               <Figure label="Questions" value={`${summary.questions}`} />
               <Figure label="Réponses" value={`${summary.turns}`} />
               <Figure label="Échecs" value={`${summary.failed}`} />
+              {summary.cost && <Figure label="Coût" value={formatDollars(summary.cost)} hint={usageHint(summary.cost)} />}
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="flex flex-col gap-2 rounded-md border p-4">

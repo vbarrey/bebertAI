@@ -1,6 +1,7 @@
 import type { EvalCategory } from "@prisma/client";
 
 import { BLOCK_LANGUAGE, splitBlocks } from "@/lib/ai/blocks";
+import type { TokenUsage } from "@/lib/ai/types";
 import { citedSources } from "@/lib/ai/chat/citations";
 
 import { JUDGE_CRITERIA, type AutoMeasures, type EvalTurn, type ExcerptTrace, type ResultTurn, type ToolTrace } from "./types";
@@ -91,6 +92,8 @@ export type RunSummary = {
   layout: { valid: number | null; expectedBlock: number | null; zoomQuote: number | null; judge: number | null };
   answer: { faithfulness: number | null; correctness: number | null; completeness: number | null; styleIssues: number };
   byCategory: Partial<Record<EvalCategory, { questions: number; score: number | null }>>;
+  // What the run cost: the answers (generation model) and the judging (batch); dollars null for an unknown price.
+  cost?: { answers: { usage: TokenUsage; dollars: number | null }; judge: { usage: TokenUsage; dollars: number | null } };
 };
 
 /** The figures of a run, from its results; a failed question counts in `failed` only. */

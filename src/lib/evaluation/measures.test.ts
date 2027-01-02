@@ -5,6 +5,7 @@ import { defaultPipelineParameters } from "@/lib/pipeline/default";
 import { PipelineParametersSchema } from "@/lib/pipeline/parameters";
 
 import { compareRuns } from "./compare";
+import { usageCost } from "./cost";
 import { measureTurn, summarize, turnScore } from "./measures";
 import { applyOverrides, deepMerge } from "./overrides";
 import { selectQuestions } from "./run";
@@ -143,5 +144,14 @@ describe("compareRuns", () => {
     assert.deepEqual(questions.map((question) => question.questionId), ["q3", "q2", "q1"]);
     assert.deepEqual(work, { questions: 2, better: 1, worse: 0, same: 1, meanDelta: 25 });
     assert.deepEqual(control, { questions: 1, better: 0, worse: 1, same: 0, meanDelta: -50 });
+  });
+});
+
+describe("usageCost", () => {
+  it("prices input, cache writes and reads, output, and halves a batch", () => {
+    const usage = { input: 1_000_000, cacheWrite: 1_000_000, cacheRead: 1_000_000, output: 1_000_000 };
+    assert.equal(usageCost("claude-sonnet-4-6", usage), 3 + 3.75 + 0.3 + 15);
+    assert.equal(usageCost("claude-opus-5-5", usage, { batch: true }), (4 + 5 + 0.2 + 20) / 2);
+    assert.equal(usageCost("modele-inconnu", usage), null);
   });
 });

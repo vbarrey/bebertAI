@@ -1,5 +1,5 @@
 import type { MessageAttachment, Message as PrismaMessage } from "@prisma/client";
-import { ChatStreamEvent, Message } from "../types";
+import { ChatStreamEvent, Message, type TokenUsage } from "../types";
 import { messageRoleToString } from "@/lib/utils";
 import { buildRagContext, withRagContext } from "@/lib/rag/context";
 import { stripCitations } from "./citations";
@@ -63,8 +63,8 @@ export async function* generateAssistantResponse({
   // Conversation messages, the last one being the user message to answer.
   history: (PrismaMessage & { attachments: MessageAttachment[] })[];
   // The evaluation (src/lib/evaluation/run.ts): the pipeline to answer with instead of the saved one, the registry its
-  // excerpts are read from afterwards, and each tool call of the agent.
-  evaluation?: { parameters: PipelineParameters; sources: SourceRegistry; onToolCall: (call: ToolCall) => void };
+  // excerpts are read from afterwards, each tool call of the agent, and the tokens of each generation request.
+  evaluation?: { parameters: PipelineParameters; sources: SourceRegistry; onToolCall: (call: ToolCall) => void; onUsage: (usage: TokenUsage) => void };
 }): AsyncGenerator<ChatStreamEvent> {
   yield { type: "step", step: { key: "ANALYZING" } };
 
@@ -118,6 +118,7 @@ export async function* generateAssistantResponse({
     temperature: generation.temperature,
     maxTokens: generation.maxTokens,
     think: generation.think,
+    ...(evaluation && { onUsage: evaluation.onUsage }),
   };
 
   // Covers the prompt reading and, when enabled, the model thinking: until the first token.

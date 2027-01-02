@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { EvalCategory } from "@prisma/client";
 
 import { BLOCK_TYPES } from "@/lib/ai/blocks";
+import type { TokenUsage } from "@/lib/ai/types";
 
 // The agent tools a question can expect (the others show files or check blocks).
 export const EVAL_TOOLS = ["search", "search_image", "list_documents", "read_document"] as const;
@@ -78,6 +79,8 @@ export type ResultTurn = {
   firstPass: number;
   tools: ToolTrace[];
   durationMs: number;
+  // The tokens of the answer's generation requests (Anthropic); missing on the runs before it was counted.
+  usage?: TokenUsage;
   measures: AutoMeasures;
   judge: JudgeMarks | null;
 };
@@ -89,9 +92,10 @@ export const SCOPE_LABELS = {
   QUICK: "Rapide : 40 questions de travail",
 } as const;
 
-// Measured on the first runs: an answer with tools (Sonnet) and the judging of a question (Opus).
-const DOLLARS_PER_TURN = 0.15;
-const DOLLARS_PER_QUESTION = 0.08;
+// Measured on a run of 97 questions (158 answers, Sonnet 4.6, prompt caching): 3.73 $ of answers, 2.74 $ of judging
+// (Opus 5.5 in a batch at half price). Without the cache an answer cost about twice as much.
+const DOLLARS_PER_TURN = 0.025;
+const DOLLARS_PER_QUESTION = 0.03;
 
 /** About what a run costs, in dollars. */
 export function estimateRunCost(questions: number, turns: number): number {

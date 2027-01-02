@@ -652,6 +652,8 @@ model EvalRun {
   total        Int
   // RunSummary (src/lib/evaluation/measures.ts), once done.
   summary      Json?
+  // The Message Batch judging the answers, once they are all written: a worker restarted meanwhile waits for it.
+  batchId      String?
   // Improvements (src/lib/evaluation/propose.ts) Claude Opus proposed from this run, kept to be read again.
   proposals    Json?
   errorMessage String?
