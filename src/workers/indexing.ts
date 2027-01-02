@@ -38,6 +38,7 @@ import { env } from "@/lib/env";
 import { userErrorMessage } from "@/lib/ai/chat/error-message";
 import { startBundleWorker } from "./bundle";
 import { startDriveSyncWorker } from "./drive-sync";
+import { startEvaluationWorker } from "./evaluation";
 
 export type IndexingJobData = {
   indexingJobId: string;
@@ -340,9 +341,10 @@ async function initialize() {
     `[${NAME}] Started`,
   );
 
-  // The exports and imports of .bebert bundles, and the sync of the Drive folders, run in this process too.
+  // The exports and imports of .bebert bundles, the sync of the Drive folders and the evaluation run in this process too.
   startBundleWorker();
   startDriveSyncWorker();
+  startEvaluationWorker();
 }
 
 initialize().catch((error) => {
