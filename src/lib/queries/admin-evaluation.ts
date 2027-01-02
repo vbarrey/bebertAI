@@ -2,7 +2,8 @@ import "server-only";
 
 import type { EvalCategory, EvalQuestionStatus } from "@prisma/client";
 
-import { EvalTurnsSchema, type EvalTurn } from "@/lib/evaluation/types";
+import type { RunSummary } from "@/lib/evaluation/measures";
+import { EvalTurnsSchema, type EvalTurn, type ResultTurn } from "@/lib/evaluation/types";
 import { prisma } from "@/lib/prisma";
 
 const NO_COUNTS: Record<EvalQuestionStatus, number> = { TO_REVIEW: 0, VALIDATED: 0, DISCARDED: 0 };
@@ -58,6 +59,10 @@ export async function getEvalSet(setId: string) {
       id: true, name: true, sourceName: true, status: true, progress: true, total: true, errorMessage: true, createdAt: true, projectId: true, userId: true,
       user: { select: { email: true } },
       questions: { orderBy: { position: "asc" }, select: { id: true, position: true, category: true, holdout: true, status: true, turns: true } },
+      runs: {
+        orderBy: { createdAt: "desc" },
+        select: { id: true, name: true, scope: true, status: true, progress: true, total: true, summary: true, errorMessage: true, createdAt: true, overrides: true },
+      },
     },
   });
   if (!set) return null;
@@ -68,9 +73,42 @@ export async function getEvalSet(setId: string) {
 
   return {
     ...set,
+    runs: set.runs.map((run) => ({ ...run, summary: run.summary as RunSummary | null, overrides: JSON.stringify(run.overrides) })),
     questions,
     documents: Object.fromEntries(documents.map((document) => [document.id, { name: document.displayName, folder: document.sourcePath?.split("/").at(-1) ?? "" }])),
   };
 }
 
 export type EvalSetDetail = NonNullable<Awaited<ReturnType<typeof getEvalSet>>>;
+
+/** An evaluation with each question's result, the question as it is now, and the names of the expected documents. */
+export async function getEvalRun(runId: string) {
+  const run = await prisma.evalRun.findUnique({
+    where: { id: runId },
+    select: {
+      id: true, setId: true, name: true, scope: true, status: true, progress: true, total: true, summary: true, errorMessage: true,
+      createdAt: true, finishedAt: true, overrides: true,
+      set: { select: { name: true } },
+      results: {
+        select: { id: true, turns: true, error: true, question: { select: { id: true, position: true, category: true, holdout: true } } },
+      },
+    },
+  });
+  if (!run) return null;
+
+  const results = run.results
+    .map((result) => ({ ...result, turns: result.turns as ResultTurn[] }))
+    .sort((a, b) => a.question.position - b.question.position);
+  const ids = [...new Set(results.flatMap((result) => result.turns.flatMap((turn) => turn.turn.documentIds)))];
+  const documents = await prisma.document.findMany({ where: { id: { in: ids } }, select: { id: true, displayName: true } });
+
+  return {
+    ...run,
+    summary: run.summary as RunSummary | null,
+    overrides: JSON.stringify(run.overrides, null, 2),
+    results,
+    documents: Object.fromEntries(documents.map((document) => [document.id, document.displayName])),
+  };
+}
+
+export type EvalRunDetail = NonNullable<Awaited<ReturnType<typeof getEvalRun>>>;

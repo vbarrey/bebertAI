@@ -16,6 +16,7 @@ import { Progress } from "@/components/ui/progress";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { SET_STATUS } from "./EvaluationAdmin";
+import { EvalRuns } from "./EvalRuns";
 
 const STATUS_LABELS: Record<EvalQuestionStatus, string> = { TO_REVIEW: "À relire", VALIDATED: "Validée", DISCARDED: "Écartée" };
 const POLL_INTERVAL_MS = 5000;
@@ -64,6 +65,9 @@ export function EvalSetReview({ set, showPages }: {
           {set.errorMessage && <p className="text-sm text-muted-foreground">{set.errorMessage}</p>}
         </div>
 
+        {set.status === "READY" && <EvalRuns set={set} />}
+
+        <h3 className="font-medium">Questions</h3>
         <div className="flex flex-col gap-2 sm:flex-row">
           <Select value={status} onValueChange={(value) => setStatus(value as typeof status)}>
             <SelectTrigger className="sm:w-48" aria-label="Statut">
