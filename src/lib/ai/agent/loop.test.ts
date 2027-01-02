@@ -4,7 +4,7 @@ import { describe, it } from "node:test";
 import { ToolsUnsupportedError, type ToolCall, type ToolCallingClient, type ToolChatEvent, type ToolChatRequest } from "@/lib/ai/tools";
 import type { PipelineParameters } from "@/lib/pipeline/parameters";
 import { buildRagContext, type Excerpt } from "@/lib/rag/context";
-import { EMPTY_ANSWER_MAX_TOKENS, FILE_RESULT_CHARS, MAX_CALLS_PER_ROUND, MAX_RESULT_CHARS, runAgentLoop, withClassicFallback, type AgentEvent } from "./loop";
+import { EMPTY_ANSWER_MAX_TOKENS, EMPTY_FINAL_ANSWER, FILE_RESULT_CHARS, LAST_ROUND_NOTE, MAX_CALLS_PER_ROUND, MAX_RESULT_CHARS, runAgentLoop, withClassicFallback, type AgentEvent } from "./loop";
 import { agentMessages, formatExcerpts, unframe } from "./prompt";
 import { SourceRegistry, type AgentContext } from "./tools";
 
@@ -108,6 +108,27 @@ describe("agent loop", () => {
     assert.deepEqual(client.requests.map((request) => request.toolChoice), ["auto", "auto", "none"]);
     assert.deepEqual(executed.map((toolCall) => toolCall.id), ["1", "2"]);
     assert.deepEqual(events.at(-1), { type: "content", content: "Fin." });
+  });
+
+  it("tells the model its last tool round is over, and asks again once when the round without tools answers nothing", async () => {
+    const client = scriptedClient([
+      callsTurn(call("1", "list_documents", {})),
+      callsTurn(call("2", "list_documents", {})),
+      [{ type: "done", stopReason: "end" }],
+      answer("Voilà."),
+    ]);
+    const { events } = await run(client, 2);
+
+    const lastResults = client.requests[2]!.messages.at(-1);
+    assert.ok(lastResults?.role === "tool" && lastResults.results.at(-1)!.content.endsWith(LAST_ROUND_NOTE));
+    assert.deepEqual(client.requests.map((request) => request.toolChoice), ["auto", "auto", "none", "none"]);
+    assert.deepEqual(events.at(-1), { type: "content", content: "Voilà." });
+  });
+
+  it("fails in words rather than saving an empty answer", async () => {
+    const client = scriptedClient([callsTurn(call("1", "search", { requete: "x" })), [{ type: "done", stopReason: "end" }], [{ type: "done", stopReason: "end" }]]);
+
+    await assert.rejects(run(client, 1), { message: EMPTY_FINAL_ANSWER });
   });
 
   it("never more than 4 rounds whatever the setting", async () => {
