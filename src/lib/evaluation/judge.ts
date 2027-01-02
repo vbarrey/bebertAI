@@ -51,7 +51,7 @@ export function judgePrompt(category: EvalCategory, turns: readonly ResultTurn[]
 Réponse attendue : ${turn.reference}
 Pages attendues : ${turn.documentIds.map((id) => documentNames[id] ?? id).join(", ") || "aucune (les documents ne répondent pas)"}
 Outils attendus : ${turn.tools.join(", ") || "aucun"}
-Bloc attendu : ${turn.block ?? "aucun imposé"}
+Bloc suggéré (une indication de la personne qui a écrit la question, pas une exigence : juge toi-même si un bloc aurait aidé) : ${turn.block ?? "aucun"}
 </attendu>
 <appels_outils>
 ${calls}

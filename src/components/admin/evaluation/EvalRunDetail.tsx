@@ -104,7 +104,7 @@ export function EvalRunDetail({ run }: { run: Run }) {
                 <h4 className="text-sm font-medium">Mise en page</h4>
                 <div className="flex flex-wrap gap-6">
                   <Figure label="Juge" value={formatMark(summary.layout.judge)} />
-                  <Figure label="Bloc attendu présent" value={formatShare(summary.layout.expectedBlock)} />
+                  <Figure label="Bloc suggéré présent" value={formatShare(summary.layout.expectedBlock)} hint="Une indication de la question, pas une exigence : le juge tranche" />
                   <Figure label="Blocs valides" value={formatShare(summary.layout.valid)} />
                   <Figure label="Zooms sur le passage" value={formatShare(summary.layout.zoomQuote)} hint="Les mots cités par le zoom sont dans son extrait" />
                 </div>
@@ -219,7 +219,7 @@ function TurnView({ turn: result, index, count, documents }: { turn: ResultTurn;
           )}
           <span>
             <span className="font-medium">Blocs</span>
-            <span className="text-muted-foreground"> : {measures.layout.blocks.join(", ") || "aucun"} (attendu : {turn.block ?? "aucun imposé"}){measures.layout.invalid ? `, ${measures.layout.invalid} invalide(s)` : ""}{measures.layout.zoomQuoteFound === false ? ", zoom hors de son extrait" : ""}</span>
+            <span className="text-muted-foreground"> : {measures.layout.blocks.join(", ") || "aucun"} (suggéré : {turn.block ?? "aucun"}){measures.layout.invalid ? `, ${measures.layout.invalid} invalide(s)` : ""}{measures.layout.zoomQuoteFound === false ? ", zoom hors de son extrait" : ""}</span>
           </span>
           <span className="text-muted-foreground">{(result.durationMs / 1000).toFixed(0)} s</span>
         </div>

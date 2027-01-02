@@ -52,7 +52,7 @@ Tout ce que disent question et référence doit venir du texte des pages : ni le
 - block : le bloc d'affichage qu'une bonne réponse montre (timeline : frise de 3 dates ou plus ; page_zoom : un passage précis du scan ; gallery : des images ou pages demandées ; comparison, people, chart, quote…), ou "${NO_BLOCK}" s'il n'en faut pas.`;
 
 const CATEGORY_RULES: Record<Exclude<EvalCategory, "NO_ANSWER">, string> = {
-  FACT: "Une question précise sur un fait d'une page : date, nom, grade, unité, lieu, chiffre. block : page_zoom si voir le passage sur le scan aide vraiment (chiffre d'un tableau, signature, tampon), sinon aucun. Un seul tour.",
+  FACT: "Une question précise sur un fait d'une page : date, nom, grade, unité, lieu, chiffre. block : le plus souvent aucun ; page_zoom seulement si la réponse tient dans un détail à voir sur le scan (signature, tampon, case d'un tableau). Un seul tour.",
   VAGUE: "Une question courte (moins de 12 mots), en mots courants : sans les termes exacts, noms propres, chiffres ni dates des pages, comme la taperait quelqu'un qui ne connaît pas le document. Un seul tour.",
   SYNTHESIS: "Une question qui demande de rassembler ou résumer ce que disent au moins 2 des pages (pages : toutes celles utilisées). Un seul tour.",
   TIMELINE: "Une question qui demande le déroulé ou la chronologie d'événements datés dans les pages, au moins 3 événements réels qui se suivent et forment une même histoire (pas une date de rédaction, une cote ou une liste de dates sans lien) ; block : timeline. Sinon : usable false. Un seul tour.",

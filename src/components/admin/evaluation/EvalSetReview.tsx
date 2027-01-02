@@ -152,7 +152,7 @@ function QuestionCard({ question, documents, showPages }: {
           )}
           <p className="text-xs text-muted-foreground">
             Outils attendus : {turn.tools.length ? turn.tools.map((tool) => TOOL_LABELS[tool]).join(", ") : "aucun (la recherche initiale suffit)"}
-            {" · "}Bloc attendu : {turn.block ?? "aucun imposé"}
+            {" · "}Bloc suggéré : {turn.block ?? "aucun"}
           </p>
           {turn.documentIds.length > 0 && (
             <ul className="flex flex-wrap gap-2">
