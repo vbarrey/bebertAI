@@ -92,9 +92,10 @@ export const SCOPE_LABELS = {
   QUICK: "Rapide : 40 questions de travail",
 } as const;
 
-// Measured on the first runs: an answer with tools (Sonnet) and the judging of a question (Opus, in a batch at half price).
-const DOLLARS_PER_TURN = 0.15;
-const DOLLARS_PER_QUESTION = 0.05;
+// Measured on a run of 97 questions (158 answers, Sonnet 4.6, prompt caching): 3.73 $ of answers, 2.74 $ of judging
+// (Opus 5.5 in a batch at half price). Without the cache an answer cost about twice as much.
+const DOLLARS_PER_TURN = 0.025;
+const DOLLARS_PER_QUESTION = 0.03;
 
 /** About what a run costs, in dollars. */
 export function estimateRunCost(questions: number, turns: number): number {
