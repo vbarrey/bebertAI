@@ -23,7 +23,7 @@ const TUNABLE = `Paramètres qu'une variante peut changer (JSON partiel du pipel
 - retrieval.hybrid.sparseWeight : poids de la recherche lexicale (BM25) face à la sémantique qui pèse 1.
 - retrieval.hybrid.denseLimit / sparseLimit : candidats de chaque recherche avant fusion.
 - retrieval.rerank.candidates : candidats passés au reranker avant d'en garder topK (max 100).
-- agent.maxToolRounds : tours d'outils de l'agent (1 à 4).
+- agent.maxToolRounds : tours d'outils de l'agent (1 à 10 ; à partir du 5e, l'utilisateur voit une « recherche approfondie »).
 - generation.maxTokens : longueur maximale de la réponse, réflexion comprise.
 - generation.systemPrompt : le prompt système ; il REMPLACE le prompt actuel, donne donc le texte complet.
 Interdit : extraction, chunking, embedding, import (ils exigent une réindexation).
