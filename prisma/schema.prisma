@@ -42,6 +42,7 @@ model User {
   bundleJobs    BundleJob[]
   attachments   MessageAttachment[]
   knowledgeSources KnowledgeSource[]
+  evalSets      EvalSet[]
 }
 
 // Accounts are created from an invitation link sent by email (src/lib/invitations.ts).
@@ -139,6 +140,8 @@ model Project {
   ownedDocuments    Document[]     @relation("OwnedDocuments")
   // Drive folders synced into the project's own documents.
   knowledgeSources  KnowledgeSource[]
+  // The evaluation set searching in it (admin > Évaluation): its documents are the set's corpus.
+  evalSet           EvalSet?
 
   @@unique([userId, name])
 }
@@ -569,4 +572,64 @@ enum MessageStatus {
   FAILED
   // Stopped by the user: the answer is kept as far as it went.
   CANCELLED
+}
+// The evaluation of the answers (docs/superpowers/specs/2027-01-02-evaluation-design.md): a corpus of documents, kept
+// as the selection of a project, and the questions Claude Opus wrote on it, reviewed by an admin.
+model EvalSet {
+  id           String        @id @default(cuid())
+  name         String
+  // The owner of the documents: the evaluation searches their collection, in the project.
+  userId       String
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // Its documents selected, scope SELECTION. Deleting the project deletes the set.
+  projectId    String        @unique
+  project      Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  // The source the corpus was drawn from, for the page.
+  sourceName   String
+  status       EvalSetStatus @default(GENERATING)
+  // Questions written so far, out of `total`.
+  progress     Int           @default(0)
+  total        Int
+  errorMessage String?
+  createdAt    DateTime      @default(now())
+  finishedAt   DateTime?
+  questions    EvalQuestion[]
+}
+
+enum EvalSetStatus {
+  GENERATING
+  READY
+  FAILED
+}
+
+model EvalQuestion {
+  id        String             @id @default(cuid())
+  setId     String
+  set       EvalSet            @relation(fields: [setId], references: [id], onDelete: Cascade)
+  position  Int
+  category  EvalCategory
+  // EvalTurn[] (src/lib/evaluation/types.ts): one for a single question, 2 or 3 for a conversation.
+  turns     Json
+  // Kept out of the choice of a variant: only confirms it.
+  holdout   Boolean            @default(false)
+  status    EvalQuestionStatus @default(TO_REVIEW)
+  updatedAt DateTime           @updatedAt
+
+  @@index([setId, position])
+}
+
+enum EvalCategory {
+  FACT
+  VAGUE
+  SYNTHESIS
+  TIMELINE
+  IMAGES
+  NO_ANSWER
+  CONVERSATION
+}
+
+enum EvalQuestionStatus {
+  TO_REVIEW
+  VALIDATED
+  DISCARDED
 }

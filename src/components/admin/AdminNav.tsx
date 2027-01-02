@@ -10,6 +10,7 @@ const LINKS = [
   { href: "/admin/fournisseurs", label: "Fournisseurs et modèles" },
   { href: "/admin/pipeline", label: "Pipeline" },
   { href: "/admin/utilisateurs", label: "Utilisateurs" },
+  { href: "/admin/evaluation", label: "Évaluation" },
 ];
 
 export function AdminNav({ className }: { className?: string }) {
