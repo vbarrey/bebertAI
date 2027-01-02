@@ -129,7 +129,7 @@ export function EvalRuns({ set }: { set: EvalSetDetail }) {
                     <Link href={`/admin/evaluation/${set.id}/runs/${run.id}`} className="font-medium hover:underline">{run.name}</Link>
                     <div className="text-xs text-muted-foreground">
                       {SCOPE_LABELS[run.scope]}
-                      {run.overrides !== "{}" && <> · <code>{run.overrides}</code></>}
+                      {run.overrides !== "{}" && <> · <code className="line-clamp-2 break-all">{run.overrides}</code></>}
                     </div>
                   </TableCell>
                   <TableCell>

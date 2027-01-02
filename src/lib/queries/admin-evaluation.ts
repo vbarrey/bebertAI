@@ -3,6 +3,7 @@ import "server-only";
 import type { EvalCategory, EvalQuestionStatus } from "@prisma/client";
 
 import type { RunSummary } from "@/lib/evaluation/measures";
+import type { Proposals } from "@/lib/evaluation/propose";
 import { EvalTurnsSchema, type EvalTurn, type ResultTurn } from "@/lib/evaluation/types";
 import { prisma } from "@/lib/prisma";
 
@@ -87,8 +88,8 @@ export async function getEvalRun(runId: string) {
     where: { id: runId },
     select: {
       id: true, setId: true, name: true, scope: true, status: true, progress: true, total: true, summary: true, errorMessage: true,
-      createdAt: true, finishedAt: true, overrides: true,
-      set: { select: { name: true } },
+      createdAt: true, finishedAt: true, overrides: true, proposals: true,
+      set: { select: { name: true, runs: { where: { status: "COMPLETED" }, orderBy: { createdAt: "desc" }, select: { id: true, name: true } } } },
       results: {
         select: { id: true, turns: true, error: true, question: { select: { id: true, position: true, category: true, holdout: true } } },
       },
@@ -105,6 +106,7 @@ export async function getEvalRun(runId: string) {
   return {
     ...run,
     summary: run.summary as RunSummary | null,
+    proposals: run.proposals as Proposals | null,
     overrides: JSON.stringify(run.overrides, null, 2),
     results,
     documents: Object.fromEntries(documents.map((document) => [document.id, document.displayName])),

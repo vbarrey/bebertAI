@@ -11,7 +11,11 @@ import { z } from "zod";
 import { CORPUS_SIZE, QUESTION_PLAN, sampleCorpus, seededRandom } from "@/lib/evaluation/corpus";
 import { applyOverrides } from "@/lib/evaluation/overrides";
 import { EvalTurnsSchema } from "@/lib/evaluation/types";
-import { getPipelineConfig } from "@/lib/pipeline/runtime";
+import { getPipelineConfig, updatePipelineParameters } from "@/lib/pipeline/runtime";
+import { getJudgeClient } from "@/lib/evaluation/generate";
+import type { RunSummary } from "@/lib/evaluation/measures";
+import { proposeImprovements, type Proposals } from "@/lib/evaluation/propose";
+import type { ResultTurn } from "@/lib/evaluation/types";
 import { prisma } from "@/lib/prisma";
 import { enqueueEvalRun, enqueueEvalSetGeneration } from "@/lib/queue/evaluation";
 import { requireAdmin } from "@/lib/session";
@@ -172,5 +176,63 @@ export async function deleteEvalRun(runId: string): Promise<Result> {
   if (run.status === JobStatus.QUEUED || run.status === JobStatus.RUNNING) return { error: "Arrêtez l'évaluation avant de la supprimer." };
   await prisma.evalRun.delete({ where: { id: runId } });
   revalidatePath(`${PAGE}/${run.setId}`);
+  return {};
+}
+
+/**
+ * Claude Opus reads a finished run (its work questions only: the control ones stay unseen) and proposes variants to
+ * test; kept on the run. A minute or two.
+ */
+export async function proposeEvalImprovements(runId: string): Promise<Result & { proposals?: Proposals }> {
+  await requireAdmin();
+
+  const run = typeof runId === "string"
+    ? await prisma.evalRun.findUnique({
+      where: { id: runId },
+      select: { setId: true, status: true, summary: true, results: { select: { turns: true, error: true, question: { select: { id: true, position: true, category: true, holdout: true } } } } },
+    })
+    : null;
+  if (!run) return { error: "Cette évaluation n'existe plus." };
+  if (run.status !== JobStatus.COMPLETED || !run.summary) return { error: "Attendez la fin de l'évaluation." };
+
+  try {
+    const proposals = await proposeImprovements(
+      await getJudgeClient(),
+      run.summary as RunSummary,
+      (await getPipelineConfig()).parameters,
+      run.results.map((result) => ({
+        questionId: result.question.id,
+        position: result.question.position,
+        category: result.question.category,
+        holdout: result.question.holdout,
+        turns: result.error ? null : result.turns as ResultTurn[],
+      })),
+    );
+    await prisma.evalRun.update({ where: { id: runId }, data: { proposals: proposals as Prisma.InputJsonValue } });
+    revalidatePath(`${PAGE}/${run.setId}/runs/${runId}`);
+    return { proposals };
+  } catch (error) {
+    console.error("Evaluation proposals failed:", error);
+    return { error: `Claude Opus n'a pas pu proposer d'amélioration : ${error instanceof Error ? error.message : "erreur inconnue"}` };
+  }
+}
+
+/** Writes a run's variant over the current pipeline and saves it: what the chat uses from the next question. */
+export async function applyEvalRunToPipeline(runId: string): Promise<Result> {
+  await requireAdmin();
+
+  const run = typeof runId === "string" ? await prisma.evalRun.findUnique({ where: { id: runId }, select: { overrides: true } }) : null;
+  if (!run) return { error: "Cette évaluation n'existe plus." };
+
+  const variant = applyOverrides((await getPipelineConfig()).parameters, JSON.stringify(run.overrides));
+  if ("error" in variant) return { error: variant.error };
+  if (Object.keys(variant.overrides).length === 0) return { error: "Cette évaluation utilisait le pipeline tel quel : rien à appliquer." };
+
+  try {
+    await updatePipelineParameters(variant.parameters);
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "Impossible d'enregistrer le pipeline." };
+  }
+  revalidatePath("/", "layout");
   return {};
 }

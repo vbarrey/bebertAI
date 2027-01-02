@@ -14,6 +14,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { Progress } from "@/components/ui/progress";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { EvalRunActions } from "./EvalRunActions";
 import { RUN_STATUS } from "./EvalRuns";
 import { formatMark, formatShare } from "./format";
 
@@ -64,7 +65,7 @@ export function EvalRunDetail({ run }: { run: Run }) {
             <Badge variant={RUN_STATUS[run.status].variant}>{RUN_STATUS[run.status].label}</Badge>
           </div>
           <p className="text-sm text-muted-foreground">{SCOPE_LABELS[run.scope]}</p>
-          {run.overrides !== "{}" && <pre className="rounded-md bg-muted p-2 text-xs">{run.overrides}</pre>}
+          {run.overrides !== "{}" && <pre className="max-h-48 overflow-auto rounded-md bg-muted p-2 text-xs break-words whitespace-pre-wrap">{run.overrides}</pre>}
           {running && run.total > 0 && (
             <div className="flex items-center gap-2">
               <Progress value={(run.progress / run.total) * 100} aria-label="Questions évaluées" />
@@ -73,6 +74,8 @@ export function EvalRunDetail({ run }: { run: Run }) {
           )}
           {run.errorMessage && <p className="text-sm text-destructive">{run.errorMessage}</p>}
         </div>
+
+        <EvalRunActions run={run} />
 
         {summary && (
           <section className="flex flex-col gap-4">

@@ -4,6 +4,7 @@ import { describe, it } from "node:test";
 import { defaultPipelineParameters } from "@/lib/pipeline/default";
 import { PipelineParametersSchema } from "@/lib/pipeline/parameters";
 
+import { compareRuns } from "./compare";
 import { measureTurn, summarize, turnScore } from "./measures";
 import { applyOverrides, deepMerge } from "./overrides";
 import { selectQuestions } from "./run";
@@ -108,6 +109,7 @@ describe("overrides", () => {
     assert.ok("error" in applyOverrides(pipeline, "{pas du json"));
     assert.ok("error" in applyOverrides(pipeline, "[1]"));
     assert.ok("error" in applyOverrides(pipeline, '{"retrieval": {"topK": "huit"}}'));
+    assert.ok("error" in applyOverrides(pipeline, '{"chunking": {"chunkSize": 500}}'));
   });
 });
 
@@ -120,5 +122,26 @@ describe("selectQuestions", () => {
     assert.ok(selectQuestions(questions, "TRAIN").every((question) => !question.holdout));
     assert.deepEqual(selectQuestions(questions, "QUICK"), selectQuestions([...questions].reverse(), "QUICK"));
     assert.equal(selectQuestions(questions, "QUICK").length, 40);
+  });
+});
+
+describe("compareRuns", () => {
+  const scored = (score: number, question = "Q ?"): ResultTurn[] => [{
+    turn: turn({ question, documentIds: [] }), answer: "x", excerpts: [], firstPass: 0, tools: [], durationMs: 1,
+    measures: measureTurn({ turn: turn({ documentIds: [] }), answer: "x", excerpts: [], firstPass: 0, tools: [] }),
+    judge: marks(score),
+  }];
+  const result = (id: string, holdout: boolean, turns: ResultTurn[] | null) => ({ questionId: id, position: Number(id.slice(1)), category: "FACT" as const, holdout, turns });
+
+  it("pairs the questions asked the same way and counts work and control apart", () => {
+    const { questions, work, control, changed } = compareRuns(
+      [result("q1", false, scored(3)), result("q2", false, scored(4)), result("q3", true, scored(5)), result("q4", false, scored(3, "Avant"))],
+      [result("q1", false, scored(5)), result("q2", false, scored(4)), result("q3", true, scored(3)), result("q4", false, scored(5, "Après")), result("q5", false, scored(5))],
+    );
+
+    assert.equal(changed, 1);
+    assert.deepEqual(questions.map((question) => question.questionId), ["q3", "q2", "q1"]);
+    assert.deepEqual(work, { questions: 2, better: 1, worse: 0, same: 1, meanDelta: 25 });
+    assert.deepEqual(control, { questions: 1, better: 0, worse: 1, same: 0, meanDelta: -50 });
   });
 });
