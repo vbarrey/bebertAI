@@ -64,7 +64,7 @@ export function AgentPipelineForm({ initialValues, toolModels, onSave }: Props) 
           id="pipeline-agent-rounds"
           type="number"
           min={1}
-          max={4}
+          max={10}
           step={1}
           disabled={!values.enabled}
           value={values.maxToolRounds}

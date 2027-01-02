@@ -18,6 +18,7 @@ export const ChatBebert = dynamic(() => import("@/components/brand/Bebert").then
 });
 
 function expressionOf(step: ChatStep): BebertExpression {
+  if (step.deep && step.key !== "LAYOUT") return "deep";
   switch (step.key) {
     case "READING":
     case "VIEWING":

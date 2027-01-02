@@ -116,7 +116,7 @@ export const PipelineParametersSchema = z.object({
     // The model may call read-only tools (search, list, read) when it can: off by default.
     agent: z.object({
         enabled: z.boolean().default(false),
-        maxToolRounds: z.number().int().min(1).max(4).default(4),
+        maxToolRounds: z.number().int().min(1).max(10).default(4),
     }).prefault({}),
 });
 

@@ -131,12 +131,15 @@ describe("agent loop", () => {
     await assert.rejects(run(client, 1), { message: EMPTY_FINAL_ANSWER });
   });
 
-  it("never more than 4 rounds whatever the setting", async () => {
-    const client = scriptedClient([...Array.from({ length: 4 }, (_, i) => callsTurn(call(`${i}`, "search", { requete: "x" }))), answer("ok")]);
-    await run(client, 10);
+  it("never more than 10 rounds whatever the setting, the rounds from the 5th told as a deeper search", async () => {
+    const client = scriptedClient([...Array.from({ length: 10 }, (_, i) => callsTurn(call(`${i}`, "search", { requete: "x" }))), answer("ok")]);
+    const { events } = await run(client, 50);
 
-    assert.equal(client.requests.length, 5);
-    assert.equal(client.requests[4]!.toolChoice, "none");
+    assert.equal(client.requests.length, 11);
+    assert.equal(client.requests[10]!.toolChoice, "none");
+    const steps = events.flatMap((event) => (event.type === "step" ? [event.step] : []));
+    assert.deepEqual(steps.map((step) => Boolean(step.deep)), [false, false, false, false, true, true, true, true, true, true]);
+    assert.equal(steps[4]!.label, "Recherche approfondie · Recherche « x »");
   });
 
   it("cumulative sources with stable numbers after the first pass", async () => {

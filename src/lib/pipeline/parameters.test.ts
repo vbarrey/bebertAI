@@ -135,7 +135,8 @@ describe("requiresReindex", () => {
         const parsed = PipelineParametersSchema.parse(stored);
         assert.deepEqual(parsed.agent, { enabled: false, maxToolRounds: 4 });
         assert.deepEqual(parsed.retrieval.rerank, { providerId: "", modelName: "", candidates: 20 });
-        assert.equal(PipelineParametersSchema.safeParse({ ...stored, agent: { maxToolRounds: 5 } }).success, false);
+        assert.equal(PipelineParametersSchema.safeParse({ ...stored, agent: { maxToolRounds: 10 } }).success, true);
+        assert.equal(PipelineParametersSchema.safeParse({ ...stored, agent: { maxToolRounds: 11 } }).success, false);
     });
 
     it("is true when extraction, chunking or embedding changes", () => {
