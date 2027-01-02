@@ -18,7 +18,7 @@ export const CHAT_STEPS = {
 
 export type ChatStepKey = keyof typeof CHAT_STEPS;
 // label: what the step is about, e.g. « Recherche « contrat Dupont » », « 3 documents lus ».
-// deep: a tool step from the 5th round on, a question that needs a longer search (Bebert searches with his magnifier).
+// deep: a tool step from the 5th round on, a question that needs a longer search (Bebert thinks with gears turning above his head).
 export type ChatStep = { key: ChatStepKey; label?: string; deep?: boolean };
 
 export function chatStepLabel(step: ChatStep): string {
